@@ -295,10 +295,11 @@ function buildPlayer() {
 function setClass(key) {
   chosen = key;
   if (!playerMesh) return;
-  const old = playerTex.map;
-  playerTex.map = sheet(CLS[key].img);
-  playerTex.needsUpdate = true;
-  if (old) old.dispose();
+  const t = sheet(CLS[key].img);
+  playerMesh.material.map = t;         // لازم نغيّر ماب الماتيريال نفسه
+  playerMesh.material.needsUpdate = true;
+  if (playerTex && playerTex !== t) playerTex.dispose();
+  playerTex = t;
 }
 
 // ---- الوحوش (مشي عشوائي بس، مفيش قتال في الميلستون ده) ---------------------
