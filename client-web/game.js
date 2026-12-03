@@ -52,7 +52,25 @@ function connect() {
   };
 }
 
-function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
+function send(o) {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify(o));
+  if (o && o.t === 'move') predictStep(o.dx, o.dy);
+}
+
+// move the local view of our own character immediately so input feels instant;
+// the next authoritative snapshot snaps it back if the server disagrees
+function predictStep(dx, dy) {
+  const me = players.find(p => p.id === you);
+  if (!me || me.dead || !map || (!dx && !dy)) return;
+  const nx = me.x + dx, ny = me.y + dy;
+  if (nx < 0 || ny < 0 || nx >= map.w || ny >= map.h) return;
+  const ch = (map.rows[ny] || '')[nx] || '.';
+  if (ch === 'R' || ch === 'T' || ch === '~') return;
+  me.x = nx; me.y = ny;
+  const k = 'p' + me.id;
+  facing[k] = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
+  lastPos[k] = { x: nx, y: ny, at: performance.now() };
+}
 
 // ---------- audio ----------
 
@@ -61,7 +79,9 @@ const audio = { unlocked: false, music: null, sfx: {} };
 function initAudio() {
   const a = (theme || {}).audio || {};
   if (a.music) {
-    audio.music = new Audio(a.music);
+    audio.music = new Audio();
+    audio.music.preload = 'none';
+    audio.music.src = a.music;
     audio.music.loop = true;
     audio.music.volume = (a.volume || {}).music ?? 0.35;
   }
@@ -71,7 +91,7 @@ function initAudio() {
 function unlockAudio() {
   if (audio.unlocked) return;
   audio.unlocked = true;
-  if (audio.music) audio.music.play().catch(() => {});
+  if (audio.music) { try { audio.music.load(); } catch (e) {} audio.music.play().catch(() => {}); }
 }
 window.addEventListener('pointerdown', unlockAudio);
 window.addEventListener('keydown', unlockAudio);
