@@ -35,9 +35,24 @@ export function init(w) {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5));
   scene = new THREE.Scene();
-  scene.fog = new THREE.Fog(0xe9c290, 26, 110);
-  scene.background = new THREE.Color(0xf0cb96);
+  scene.fog = new THREE.Fog(0xf0c78d, 28, 130);
+  scene.background = new THREE.Color(0xf3d09a);
   cam = new THREE.PerspectiveCamera(74, 1, 0.05, 400);
+
+  const skyCv = document.createElement('canvas'); skyCv.width = 4; skyCv.height = 256;
+  const sk = skyCv.getContext('2d');
+  const skyG = sk.createLinearGradient(0, 0, 0, 256);
+  skyG.addColorStop(0.00, '#c98f57');
+  skyG.addColorStop(0.35, '#e7b87c');
+  skyG.addColorStop(0.62, '#f7d9a6');
+  skyG.addColorStop(1.00, '#fdeccb');
+  sk.fillStyle = skyG; sk.fillRect(0, 0, 4, 256);
+  const skyTex = new THREE.CanvasTexture(skyCv);
+  skyTex.colorSpace = THREE.SRGBColorSpace;
+  scene.add(new THREE.Mesh(
+    new THREE.SphereGeometry(300, 24, 16),
+    new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, depthWrite: false, fog: false })
+  ));
 
   const sand = tex(w.art.tiles.sand);
   sand.wrapS = sand.wrapT = THREE.RepeatWrapping;
@@ -54,7 +69,7 @@ export function init(w) {
     p.setY(i, groundH(gx - PAD, gz - PAD));
   }
   geo.computeVertexNormals();
-  const ground = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: sand, color: 0xf3cd97 }));
+  const ground = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: sand, color: 0xffd7a1 }));
   ground.position.set(w.w / 2, 0, w.h / 2);
   scene.add(ground);
 
@@ -79,7 +94,7 @@ export function init(w) {
     scene.add(wm);
   }
 
-  scene.add(new THREE.HemisphereLight(0xfff0d8, 0xb98a52, 1.55));
+  scene.add(new THREE.HemisphereLight(0xfff2dc, 0xc79457, 1.6));
   const sun = new THREE.DirectionalLight(0xffe6b8, 1.35);
   sun.position.set(-40, 70, -30);
   scene.add(sun);
