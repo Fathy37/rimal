@@ -27,13 +27,13 @@ for (const S of ['L', 'R']) {
 const BONE_MAP_S = {};   // GLTFLoader بيشيل النقط من أسماء العظام
 for (const k of Object.keys(BONE_MAP)) BONE_MAP_S[k.replace(/\./g, '')] = BONE_MAP[k];
 
-function retargetClip(clip) {
+function retargetClip(clip, pass) {
   const tracks = [];
   for (const t of clip.tracks) {
     const dot = t.name.lastIndexOf('.');
     const node = t.name.slice(0, dot), prop = t.name.slice(dot + 1);
     if (prop !== 'quaternion') continue;              // الدوران بس، مفيش إزاحة
-    const to = BONE_MAP[node] || BONE_MAP_S[node];
+    const to = pass ? (node === 'root' ? null : node) : (BONE_MAP[node] || BONE_MAP_S[node]);
     if (!to) continue;
     const nt = t.clone();
     nt.name = to + '.' + prop;
@@ -158,12 +158,12 @@ const HEROES = [
     look: { tunic: 0x2b3f63, pants: 0xe2d6b8, boots: 0x3a2616, sash: 0xb3262e, wrap: 0xb3262e, hem: 0.33, sleeves: true, head: 'band', cloth: true },
     gear: ['sword', 'scabbard'],
     skills: [
-      { n: 'ضربة خاطفة', d: 'ضربة سريعة. كل ضربة بتزوّد سرعة السياف شوية.', clip: 'Sword_Attack', fx: 'quick', c: 0x9fd8ff },
-      { n: 'سلسلة النصل', d: 'تلات ضربات ورا بعض، وكل ضربة أسرع وأقوى من اللي قبلها.', clip: 'Sword_Attack', fx: 'chain', c: 0xffd27a, sig: true },
-      { n: 'اندفاع البرق', d: 'يخترق صف الأعداء بسرعة ويضرب كل واحد فيهم.', clip: 'Sword_Attack', fx: 'dashthru', c: 0x8fe0ff },
-      { n: 'دوامة السيوف', d: 'يلف حوالين نفسه ويضرب كل اللي قريب.', clip: 'Sword_Attack', fx: 'whirl', c: 0xffb347 },
+      { n: 'ضربة خاطفة', d: 'ضربة سريعة. كل ضربة بتزوّد سرعة السياف شوية.', clip: 'Sword_Regular_A', fx: 'quick', c: 0x9fd8ff },
+      { n: 'سلسلة النصل', d: 'تلات ضربات ورا بعض، وكل ضربة أسرع وأقوى من اللي قبلها.', clip: 'Sword_Regular_Combo', fx: 'chain', c: 0xffd27a, sig: true },
+      { n: 'اندفاع البرق', d: 'يخترق صف الأعداء بسرعة ويضرب كل واحد فيهم.', clip: 'Sword_Dash', fx: 'dashthru', c: 0x8fe0ff },
+      { n: 'دوامة السيوف', d: 'يلف حوالين نفسه ويضرب كل اللي قريب.', clip: 'Sword_Heavy_Combo', fx: 'whirl', c: 0xffb347 },
       { n: 'رقصة النصل', d: 'حالة على نفسه: سرعة حركة وهجوم أعلى لمدة قصيرة.', clip: 'Interact', fx: 'haste', c: 0x7affc8, buff: true },
-      { n: 'جرح عميق', d: 'ضربة تنزّف العدو وتضعّف دفاعه.', clip: 'Sword_Attack', fx: 'bleed', c: 0xff4a4a, debuff: true },
+      { n: 'جرح عميق', d: 'ضربة تنزّف العدو وتضعّف دفاعه.', clip: 'Sword_Regular_C', fx: 'bleed', c: 0xff4a4a, debuff: true },
     ] },
 ];
 
@@ -349,6 +349,7 @@ async function selectHero(i) {
   const H = HEROES[i];
   document.querySelectorAll('#heroes button').forEach((b, k) => b.classList.toggle('on', k === i));
   document.getElementById('hname').textContent = H.name + ' · ' + H.role;
+  const [ual1, ual2] = await Promise.all([window.__ual1 || load('assets/models/ual1.glb'), window.__ual2 || load('assets/models/ual2.glb')]); window.__ual1 = ual1; window.__ual2 = ual2;
   const [body, lib] = await Promise.all([load(H.model ? 'assets/models/' + H.model + '.glb' : 'assets/models/ubc_' + H.body + '.glb'), libAnims ? Promise.resolve(libAnims) : load('assets/models/AnimationLibrary_Godot_Standard.gltf')]);
   libAnims = lib;
   if (heroIdx !== i) return;
@@ -368,8 +369,8 @@ async function selectHero(i) {
   if (headRig) { headRig.scene.position.copy(m.position); headRig.scene.scale.copy(m.scale); headRig.scene.rotation.copy(m.rotation); heroRoot.add(headRig.scene); }
   for (const g of H.gear) buildGear(g);
   mixer = new THREE.AnimationMixer(m);
-  const need = new Set(['Sword_Idle', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Sword_Attack']); H.skills.forEach(s => need.add(s.clip));
-  for (const cn of need) { const c = lib.animations.find(x => x.name === cn); if (c) actions[cn] = mixer.clipAction(retargetClip(c)); }
+  const need = new Set(['Sword_Idle', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Sword_Attack', 'Sword_Regular_A', 'Sword_Regular_B', 'Sword_Regular_C', 'Sword_Regular_Combo', 'Sword_Heavy_Combo', 'Sword_Dash', 'Sword_Block']); H.skills.forEach(s => need.add(s.clip));
+  for (const cn of need) { const c2 = ual2.animations.find(x => x.name === cn) || ual1.animations.find(x => x.name === cn); if (c2) { actions[cn] = mixer.clipAction(retargetClip(c2, true)); continue; } const c = lib.animations.find(x => x.name === cn); if (c) actions[cn] = mixer.clipAction(retargetClip(c)); }
   buildSkillButtons(H);
   play('Sword_Idle', 0);
   document.getElementById('sdesc').textContent = 'اختار مهارة';
@@ -571,24 +572,21 @@ function ghosts(n, dur, color) {   // صور خلفية (afterimages) بسيطة
 const FXS = {
   quick(c) { swing(0.5, c); glowFor(0.8, c); later(() => { burstAt(front(1.2, 1.2), c, 10, 2.5, 3, 0.18); numberAt(3.0, 34); haste(1); }, 300); },
   chain(c) {
-    glowFor(2.2, c);
-    for (let i = 0; i < 3; i++) later(() => {
-      const a = mixer && actions['Sword_Attack']; if (a) { a.reset(); a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; a.timeScale = 1 + i * 0.5; a.play(); }
-      swing(0.4, c); later(() => { const p = front(1.2, 1.1 + i * 0.1); burstAt(p, c, 10 + i * 6, 2.5 + i, 3, 0.18 + i * 0.04); ringGround(front(1.2, 0), c, 2 + i, 0.3); numberAt(3.0, 30 + i * 22, i === 2); haste(i + 1); shake = 0.04 + i * 0.03; }, 260 / (1 + i * 0.5));
-    }, 380 + [0, 1, 2].slice(0, i).reduce((s, k) => s + 700 / (1 + k * 0.5), 0));
+    glowFor(3.0, c);
+    [0.30, 0.52, 0.80].forEach((f, i) => later(() => {
+      swing(0.45, c); const p = front(1.2, 1.1 + i * 0.1); burstAt(p, c, 10 + i * 6, 2.5 + i, 3, 0.18 + i * 0.04); ringGround(front(1.2, 0), c, 2 + i, 0.3); numberAt(3.0, 30 + i * 22, i === 2); haste(i + 1); shake = 0.04 + i * 0.03;
+    }, 3000 * f));
   },
   dashthru(c) {
     glowFor(1.6, c);
     const z0 = 0;
-    later(() => { swing(1.0, c); const hit = new Set(); task(0.38, u => { const z = z0 + u * 5.6; heroRoot.position.z = z; for (let i = 0; i < 3; i++) puff({ x: rnd(-0.2, 0.2), y: rnd(0.2, 1.7), z }, { x: 0, y: 0, z: -2 }, 0.4, 0.4, c, 0.5, 1);
+    later(() => { swing(1.2, c); const hit = new Set(); task(0.5, u => { const z = z0 + u * 5.6; heroRoot.position.z = z; for (let i = 0; i < 3; i++) puff({ x: rnd(-0.2, 0.2), y: rnd(0.2, 1.7), z }, { x: 0, y: 0, z: -2 }, 0.4, 0.4, c, 0.5, 1);
       for (const dz of [3.0, 4.6]) if (!hit.has(dz) && z >= dz - 0.4) { hit.add(dz); burstAt(V3(0, 1.2, dz), c, 16, 3.5, 4); numberAt(dz, 58, true); shake = 0.07; } },
       () => { later(() => { task(0.4, u => { heroRoot.position.z = 5.6 * (1 - u); }, () => { heroRoot.position.z = 0; }); }, 500); }); }, 350);
   },
   whirl(c) {
-    glowFor(1.8, c);
-    later(() => { swing(1.2, c); const z0 = 2.2; heroRoot.position.z = z0; task(1.0, u => { heroRoot.rotation.y = u * Math.PI * 4; }, () => { heroRoot.rotation.y = 0; later(() => { heroRoot.position.z = 0; }, 400); });
-      for (let i = 0; i < 4; i++) later(() => { ringGround(heroRoot.position, c, 5 + i, 0.5, 0.07 + i * 0.01); burstAt(V3(0, 1.1, heroRoot.position.z), c, 10, 3, 2); }, i * 220);
-      later(() => { numberAt(3.0, 42); numberAt(4.6, 36); shake = 0.06; }, 500); }, 250);
+    glowFor(4.4, c);
+    [0.25, 0.4, 0.55, 0.7, 0.85].forEach((f, i) => later(() => { swing(0.5, c); ringGround(heroRoot.position, c, 4 + i, 0.5, 0.07 + i * 0.01); burstAt(front(1.2, 1.1), c, 10, 3, 2); if (i % 2 === 0) { numberAt(3.0, 38 + i * 4, i === 4); shake = 0.05; } }, 4330 * f));
   },
   haste(c) {
     glowFor(4.0, c); statusAura(c, 4.0);
