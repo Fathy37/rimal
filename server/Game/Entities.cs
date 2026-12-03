@@ -133,6 +133,7 @@ public sealed class Player
         mhp = MaxHp,
         lv = Level,
         dead = Dead ? 1 : 0,
+        ar = InArena ? 1 : 0,
     };
 
     public object InvWire(int coins) => new

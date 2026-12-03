@@ -367,7 +367,7 @@ setInterval(() => {
   if (!me || me.dead) return;
   if (inArena) {
     // arena auto: chase the opponent
-    const opp = players.find(p => p.id !== you && !p.dead);
+    const opp = players.find(p => p.id !== you && p.ar && !p.dead);
     if (!opp) return;
     const rngA = (RANGES[myClass] || 1.8) + 0.25;
     const dA = Math.hypot(opp.x - me.x, opp.y - me.y);
