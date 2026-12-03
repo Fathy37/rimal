@@ -134,12 +134,8 @@ body.touch #log { bottom: 170px; }
 .top-row.me { color: #e8b64c; font-weight: bold; }
 
 /* ---- stage 3: painted UI skin ---- */
-body { background: #14100a; }
-body::before {
-  content: ''; position: fixed; inset: 0; z-index: -1;
-  background: #14100a url('assets/art/login_bg.webp') center center / cover no-repeat;
-}
-body.in-game::before { display: none; }
+html { background: #14100a url('assets/art/login_bg.webp') center center / cover no-repeat; }
+html.in-game, html.in-game body { background: #14100a; }
 body.in-game { background: #14100a; }
 .panel {
   background: rgba(24, 17, 9, .82); border: 1px solid #6b563a;
