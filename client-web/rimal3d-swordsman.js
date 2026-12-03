@@ -154,9 +154,9 @@ const METAL = (c, r = 0.25, m = 1) => M(c, r, m, { envMap: envTex(), envMapInten
 
 // نوع الجسم + تفاصيل اللبس + السلاح + المهارات (النص من ورقة التصميم، الباقي مقترح مننا)
 const HEROES = [
-  { id: 'sayyaf', name: 'السياف', role: 'ضرر قريب سريع', body: 'male', model: 'moc_Male_Ranger', flip: true,
+  { id: 'sayyaf', name: 'السياف', role: 'ضرر قريب سريع', body: 'male', model: 'moc_Male_Ranger', flip: true, tint: 'indigo',
     look: { tunic: 0x2b3f63, pants: 0xe2d6b8, boots: 0x3a2616, sash: 0xb3262e, wrap: 0xb3262e, hem: 0.33, sleeves: true, head: 'band', cloth: true },
-    gear: ['sword', 'scabbard', 'cape'],
+    gear: ['sword', 'scabbard'],
     skills: [
       { n: 'ضربة خاطفة', d: 'ضربة سريعة. كل ضربة بتزوّد سرعة السياف شوية.', clip: 'Sword_Attack', fx: 'quick', c: 0x9fd8ff },
       { n: 'سلسلة النصل', d: 'تلات ضربات ورا بعض، وكل ضربة أسرع وأقوى من اللي قبلها.', clip: 'Sword_Attack', fx: 'chain', c: 0xffd27a, sig: true },
@@ -231,6 +231,44 @@ function dressUp(root, L) {
   }
 }
 
+
+// ---- راس من UBC تحت الهود (الرانجر ملوش راس) + تغيير لون اللبس بشيدر ----
+function cutGeometry(mesh, pred) {
+  const g = mesh.geometry, pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+  const bones = mesh.skeleton.bones, idx = g.index ? g.index.array : null, tris = idx ? idx.length / 3 : pos.count / 3;
+  const dom = i => { let bi = 0, bw = -1; const w = [sw.getX(i), sw.getY(i), sw.getZ(i), sw.getW(i)], ix = [si.getX(i), si.getY(i), si.getZ(i), si.getW(i)]; for (let j = 0; j < 4; j++) if (w[j] > bw) { bw = w[j]; bi = ix[j]; } return (bones[bi] ? bones[bi].name : '').toLowerCase(); };
+  const A = [], N = [], U = [], SI = [], SW = [];
+  for (let t = 0; t < tris; t++) {
+    const v3 = [0, 1, 2].map(k => idx ? idx[t * 3 + k] : t * 3 + k);
+    if (!v3.every(v => pred(dom(v)))) continue;
+    for (const v of v3) { A.push(pos.getX(v), pos.getY(v), pos.getZ(v)); N.push(nor.getX(v), nor.getY(v), nor.getZ(v)); if (uv) U.push(uv.getX(v), uv.getY(v)); SI.push(si.getX(v), si.getY(v), si.getZ(v), si.getW(v)); SW.push(sw.getX(v), sw.getY(v), sw.getZ(v), sw.getW(v)); }
+  }
+  if (!A.length) return null;
+  const ng = new THREE.BufferGeometry();
+  ng.setAttribute('position', new THREE.Float32BufferAttribute(A, 3)); ng.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  if (U.length) ng.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+  ng.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(SI, 4)); ng.setAttribute('skinWeight', new THREE.Float32BufferAttribute(SW, 4));
+  return ng;
+}
+// الراس: بنحمّل جسم UBC بهيكله هو، ونقص منه الراس بس، ونخلي عظامه تنسخ حركة عظام الرانجر كل فريم
+let headRig = null;
+function addHead(root, ubc) {
+  const sc = ubc.scene; let bodyMesh = null;
+  sc.traverse(o => { if (o.isSkinnedMesh) { if (/SuperHero|Sphere/i.test(o.name)) bodyMesh = o; } });
+  sc.traverse(o => { if (!o.isMesh) return; o.frustumCulled = false; o.castShadow = true; });
+  if (bodyMesh) { const ng = cutGeometry(bodyMesh, n => /^head$|neck/.test(n)); if (ng) bodyMesh.geometry = ng; else bodyMesh.visible = false; if (bodyMesh.material) { bodyMesh.material = bodyMesh.material.clone(); bodyMesh.material.vertexColors = false; } }
+  const pairs = []; const rb = {}; root.traverse(o => { if (o.isBone) rb[o.name] = o; });
+  sc.traverse(o => { if (o.isBone && rb[o.name]) pairs.push([o, rb[o.name]]); });
+  headRig = { scene: sc, pairs };
+}
+function syncHead() { if (!headRig) return; for (const [u, r] of headRig.pairs) { u.position.copy(r.position); u.quaternion.copy(r.quaternion); u.scale.copy(r.scale); } }
+function tintOutfit(root, mode) {
+  root.traverse(o => { if (!o.isMesh || !o.material) return; const ms = Array.isArray(o.material) ? o.material : [o.material];
+    for (const mt of ms) { if (!/Ranger/i.test(mt.name || '')) continue;
+      mt.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n  { vec3 c = diffuseColor.rgb; if (c.g > c.r * 1.08 && c.g > c.b * 1.12) { float k = c.g; diffuseColor.rgb = mode_tint(k); } }'.replace('mode_tint(k)', mode === 'indigo' ? 'vec3(k * 0.30, k * 0.42, k * 1.05)' : 'c')); };
+      mt.customProgramCacheKey = () => 'tint_' + mode; mt.needsUpdate = true; } });
+}
+
 // ---- قطع مربوطة على العظام (مصنوعة بالكود، مقاس بالمتر) ----
 function attach(boneName, obj, pos = [0, 0, 0], rot = [0, 0, 0]) {
   const b = model.getObjectByName(boneName); if (!b) return null;
@@ -302,6 +340,7 @@ let mixer = null, model = null, heroRoot = null, current = null, actions = {}, l
 const dummies = [];
 function front(d, y = 1.1) { return { x: heroRoot.position.x, y, z: heroRoot.position.z + d }; }
 function clearHero() {
+  headRig = null;
   if (heroRoot) { scene.remove(heroRoot); heroRoot = null; }
   actions = {}; mixer = null; current = null;
 }
@@ -324,8 +363,9 @@ async function selectHero(i) {
   m.position.y = -bb2.min.y;
   m.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
   if (H.flip) m.rotation.y = Math.PI;
-  if (H.model) { if (new URLSearchParams(location.search).get('hood') === '0') m.traverse(o => { if (/Hood/.test(o.name)) o.visible = false; }); } else dressUp(m, H.look);
+  if (H.model) { const ubc = await load('assets/models/ubc_male.glb'); if (heroIdx !== i) return; addHead(m, ubc); tintOutfit(m, new URLSearchParams(location.search).get('tint') || H.tint || 'none'); if (new URLSearchParams(location.search).get('hood') === '0') m.traverse(o => { if (/Hood/.test(o.name)) o.visible = false; }); } else dressUp(m, H.look);
   heroRoot = new THREE.Group(); heroRoot.add(m); scene.add(heroRoot);
+  if (headRig) { headRig.scene.position.copy(m.position); headRig.scene.scale.copy(m.scale); headRig.scene.rotation.copy(m.rotation); heroRoot.add(headRig.scene); }
   for (const g of H.gear) buildGear(g);
   mixer = new THREE.AnimationMixer(m);
   const need = new Set(['Sword_Idle', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Sword_Attack']); H.skills.forEach(s => need.add(s.clip));
@@ -415,8 +455,8 @@ function slashTrail(color, dur = 0.4, hand = 'r') {
 const T1 = () => V3(0, 1.2, 3.0), T2 = () => V3(0, 1.2, 4.6);
 
 // ================= سيف السياف: نصل معقوف + مقبض ملفوف + حرس ذهب + رونات بتنوّر وقت المهارات
-const GRIP = (new URLSearchParams(location.search).get('grip') || '0,0,-90').split(',').map(Number);
-const GRIPPOS = (new URLSearchParams(location.search).get('gpos') || '0,0,0').split(',').map(Number);
+const GRIP = (new URLSearchParams(location.search).get('grip') || '90,0,0').split(',').map(Number);
+const GRIPPOS = (new URLSearchParams(location.search).get('gpos') || '-0.03,0.11,-0.01').split(',').map(Number);
 let swordMats = [], swordGroup = null, glow = 0, trailOn = false;
 function buildSword() {
   const g = new THREE.Group();
@@ -444,7 +484,7 @@ function buildSword() {
   for (let i = 0; i < 7; i++) { const w = new THREE.Mesh(new THREE.TorusGeometry(0.0205, 0.0035, 6, 14), gm); w.rotation.x = Math.PI / 2; w.position.y = -0.085 + i * 0.026; g.add(w); }
   const pom = new THREE.Mesh(new THREE.SphereGeometry(0.03, 12, 10), gm); pom.position.y = -0.105; g.add(pom);
   // خرزة وشرابة حمرا
-  const tas = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.1, 8), M(0xb3262e, 0.9)); tas.position.set(0, -0.17, 0); tas.rotation.x = Math.PI; g.add(tas);
+  const tas = new THREE.Mesh(new THREE.ConeGeometry(0.016, 0.06, 8), M(0xb3262e, 0.9)); tas.position.set(0, -0.15, 0); tas.rotation.x = Math.PI; g.add(tas);
   const tip = new THREE.Object3D(); tip.position.set(cx(1), 0.1 + L, 0); tip.name = 'swtip'; g.add(tip);
   const base = new THREE.Object3D(); base.position.set(0, 0.16, 0); base.name = 'swbase'; g.add(base);
   const mid = new THREE.Object3D(); mid.position.set(cx(0.6), 0.1 + L * 0.6, 0); mid.name = 'swmid'; g.add(mid);
@@ -583,20 +623,21 @@ function buildUI() {
   HEROES.forEach((h, i) => { const b = document.createElement('button'); b.innerHTML = '<b>' + h.name + '</b><small>' + h.role + '</small>'; b.onclick = () => selectHero(i); bar.appendChild(b); });
 }
 buildUI();
-let camClose = false, camFocus = false; let camBase = -Math.PI / 2, camT = 0, camA = camBase, drag = null;
+let camSway = 1, camClose = false, camFocus = false; let camBase = -Math.PI / 2, camT = 0, camA = camBase, drag = null;
 function tick(dt) {
   if (MANUAL) { simMs += dt * 1000; for (let i = timers.length - 1; i >= 0; i--) if (timers[i].at <= simMs) { const t = timers.splice(i, 1)[0]; t.fn(); } }
   if (mixer) mixer.update(dt);
-  camT += dt; camA = camBase + Math.sin(camT * 0.35) * 0.4;
+  syncHead();
+  camT += dt; camA = camBase + Math.sin(camT * 0.35) * 0.4 * camSway;
   const D = camClose ? 3.0 : 4.6; cam.position.set(Math.sin(camA) * D, camClose ? 1.5 : 1.7, Math.cos(camA) * D);
   cam.lookAt(0, camClose ? 1.15 : 1.0, camClose ? 0.4 : 1.4);
   FX.update(dt); vfxUpdate(dt); vfxUpdateN(dt);
   if (glowT > 0) { glowT -= dt; if (glowT <= 0) glow = 0; } else glow = Math.max(0, glow - dt * 2);
   updateCape(dt); updateTrail(dt);
-  if (camFocus && model) { const hp = handPos('r'); const sg = hp.x >= 0 ? 1 : -1; cam.position.set(hp.x + sg * 1.2, hp.y + 0.1, hp.z + 0.6); cam.lookAt(hp.x, hp.y + 0.15, hp.z + 0.15); }
+  if (camFocus && model) { const hp = handPos('r'); const ox = hp.x - heroRoot.position.x; const sg = (ox >= 0 ? 1 : -1) * (window.FSIGN || 1); cam.position.set(hp.x + sg * 0.4, hp.y + 0.12, hp.z + 0.6); cam.lookAt(hp.x, hp.y + 0.1, hp.z); }
   if (shake > 0) { shake = Math.max(0, shake - dt * 0.4); cam.position.x += rnd(-shake, shake); cam.position.y += rnd(-shake, shake); }
 }
-window.ROSTER = { closeup(v) { camClose = v; }, focus(v) { camFocus = v; }, select: selectHero, cast, step(n, dt = 1 / 30) { for (let i = 0; i < n; i++) tick(dt); renderer.render(scene, cam); }, ready: () => ready, count: HEROES.length, heroes: HEROES.map(h => h.name) };
+window.ROSTER = { headinfo() { const h = model.getObjectByName('HeadCut'); if (!h) return 'none'; const g = h.geometry; g.computeBoundingBox(); return [g.attributes.position.count, g.boundingBox.min.toArray(), g.boundingBox.max.toArray(), h.material.type, !!h.material.map, h.material.transparent, h.material.opacity, h.material.alphaTest, h.visible]; }, meshes() { const out = []; model.traverse(o => { if (o.isMesh) { const b = new THREE.Box3().setFromObject(o); out.push([o.name, o.visible, +b.min.y.toFixed(2), +b.max.y.toFixed(2), +b.min.x.toFixed(2), +b.max.x.toFixed(2)]); } }); return out; }, hide(re) { model.traverse(o => { if (o.isMesh && new RegExp(re).test(o.name)) o.visible = false; }); }, dbg() { const h = model.getObjectByName('hand_r'); h.updateMatrixWorld(true); const out = {}; h.traverse(o => { if (o.isBone) { const v = new THREE.Vector3(); o.getWorldPosition(v); h.worldToLocal(v); out[o.name] = v.toArray().map(x => +(x / 1).toFixed(4)); } }); const ws = new THREE.Vector3(); h.getWorldScale(ws); out._ws = ws.x; return out; }, angle(a) { camBase = a; camSway = 0; }, play(n) { play(n, 0); }, closeup(v) { camClose = v; }, focus(v) { camFocus = v; }, select: selectHero, cast, step(n, dt = 1 / 30) { for (let i = 0; i < n; i++) tick(dt); renderer.render(scene, cam); }, ready: () => ready, count: HEROES.length, heroes: HEROES.map(h => h.name) };
 canvas.addEventListener('pointerdown', e => { drag = e.clientX; });
 addEventListener('pointerup', () => { drag = null; });
 addEventListener('pointermove', e => { if (drag != null) { camBase -= (e.clientX - drag) * 0.01; drag = e.clientX; } });
