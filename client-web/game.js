@@ -663,13 +663,17 @@ function buildGround() {
   ground.width = map.w * t;
   ground.height = map.h * t;
   const g = ground.getContext('2d');
+  const artT = (theme.art && theme.art.tiles) || {};
+  const imgSand = images[artT.sand], imgDunes = images[artT.dunes];
+  const imgWater = images[artT.water], imgRuins = images[artT.ruins];
+  const painted = !!imgSand;
   const lg = g.createLinearGradient(ground.width, 0, 0, ground.height);
   lg.addColorStop(0, '#eec480');
   lg.addColorStop(0.5, '#d9a45f');
   lg.addColorStop(1, '#b87e40');
   g.fillStyle = lg;
   g.fillRect(0, 0, ground.width, ground.height);
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; !painted && i < 26; i++) {
     const y0 = (i / 26) * ground.height + (hash2(i, 7) % 40);
     g.strokeStyle = i % 2 ? 'rgba(255,226,172,0.10)' : 'rgba(118,68,24,0.10)';
     g.lineWidth = 14 + (hash2(i, 3) % 18);
@@ -686,6 +690,24 @@ function buildGround() {
       const ch = (map.rows[y] || '')[x] || '.';
       const px = x * t, py = y * t;
       const h = hash2(x, y);
+      if (painted) {
+        // sample a 128px region of the 512 texture per tile so each texture
+        // spans a 4x4-tile block (no checkerboard, keeps texture detail)
+        const sx = (x % 4) * 128, sy = (y % 4) * 128;
+        const bh = hash2(x >> 2, y >> 2);
+        if (ch === '~') {
+          if (imgWater) g.drawImage(imgWater, sx, sy, 128, 128, px, py, t, t);
+          waterTiles.push({ x, y });
+        } else if (ch === 'R') {
+          const ri = imgRuins || imgSand;
+          g.drawImage(ri, sx, sy, 128, 128, px, py, t, t);
+          paintRock(g, px, py, t, h);
+        } else {
+          const si = (bh % 4 === 0 && imgDunes) ? imgDunes : imgSand;
+          g.drawImage(si, sx, sy, 128, 128, px, py, t, t);
+        }
+        continue;
+      }
       if (ch === '~') { paintWater(g, px, py, t, h); waterTiles.push({ x, y }); continue; }
       for (let i = 0; i < 3; i++) {
         const sx = px + (h >> (i * 6)) % t, sy = py + (h >> (i * 6 + 3)) % t;
@@ -847,6 +869,27 @@ function drawPlayer(p, ox, oy) {
   if (gx < -2 || gy < -2 || gx > cv.width / t + 1 || gy > cv.height / t + 1) return;
 
   ctx.globalAlpha = p.dead ? 0.35 : 1;
+  const artP = theme.art && (theme.art.players || {})[p.c];
+  const aimg = artP && images[artP];
+  if (aimg) {
+    const sh = theme.art.sheet;
+    const f = sh.frame;
+    const row = (sh.dirRow || {})[facing[key] || 'down'] ?? 0;
+    const col = isMoving(key) ? (sh.walkCol ?? 1) : (sh.idleCol ?? 0);
+    const sc = sh.playerScale || 2;
+    const w = t * sc, h = t * sc;
+    ctx.drawImage(aimg, col * f, row * f, f, f, Math.round(gx * t + t / 2 - w / 2), Math.round((gy + 1) * t - h), w, h);
+    if (p.id === you) {
+      ctx.strokeStyle = 'rgba(255,210,120,.9)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(gx * t + t / 2, (gy + 1) * t - 4, t * 0.42, t * 0.15, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    drawEntityOverlay(p.n, p.hp, p.mhp, gx, gy - (sc - 1), p.id === you);
+    ctx.globalAlpha = 1;
+    return;
+  }
   if (img) {
     const cs = theme.charSheet;
     const s = theme.src;
@@ -877,6 +920,25 @@ function drawMob(m, ox, oy) {
   const gx = m.x - ox, gy = m.y - oy;
   if (gx < -2 || gy < -2 || gx > cv.width / t + 1 || gy > cv.height / t + 1) return;
 
+  const artM = theme.art && (theme.art.mobs || {})[m.k];
+  const amimg = artM && artM.img && images[artM.img];
+  if (amimg) {
+    const sh = theme.art.sheet;
+    const f = sh.frame;
+    const row = (sh.dirRow || {})[facing[key] || 'down'] ?? 0;
+    const col = isMoving(key) ? (sh.walkCol ?? 1) : (sh.idleCol ?? 0);
+    const sc = artM.scale || 1.6;
+    const w = t * sc, h = t * sc;
+    ctx.drawImage(amimg, col * f, row * f, f, f, Math.round(gx * t + t / 2 - w / 2), Math.round((gy + 1) * t - h), w, h);
+    if (m.aggro) {
+      ctx.fillStyle = '#e74c3c';
+      ctx.font = 'bold 15px Tahoma';
+      ctx.textAlign = 'center';
+      ctx.fillText('!', gx * t + t / 2, (gy + 1) * t - h - 6);
+    }
+    drawEntityOverlay(artM.label || m.k, m.hp, m.mhp, gx, gy - (sc - 1), false);
+    return;
+  }
   if (img) {
     const s = theme.src;
     const frames = spec.frames || 1;
@@ -927,6 +989,11 @@ function loadImages() {
   for (const spec of Object.values(theme.players || {})) if (spec.img) urls.add(spec.img);
   for (const spec of Object.values(theme.mobs || {})) if (spec.img) urls.add(spec.img);
   for (const spec of Object.values(theme.drops || {})) if (spec.img) urls.add(spec.img);
+  if (theme.art) {
+    for (const u of Object.values(theme.art.tiles || {})) urls.add(u);
+    for (const u of Object.values(theme.art.players || {})) urls.add(u);
+    for (const spec of Object.values(theme.art.mobs || {})) if (spec.img) urls.add(spec.img);
+  }
   return Promise.all([...urls].map(u => new Promise(res => {
     const im = new Image();
     im.onload = () => { images[u] = im; res(); };

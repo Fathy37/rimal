@@ -4,28 +4,104 @@
   "src": 16,
   "tileset": "assets/na/tileset.png",
   "tiles": {
-    ".": { "name": "sand",  "base": [20, 11], "variants": [[19, 11], [21, 11]] },
-    "~": { "name": "water", "base": [20, 8] },
-    "T": { "name": "palm",  "sprite": [2, 10, 2, 2] },
-    "R": { "name": "rock",  "sprite": [16, 10, 2, 2] }
+    ".": {
+      "name": "sand",
+      "base": [
+        20,
+        11
+      ],
+      "variants": [
+        [
+          19,
+          11
+        ],
+        [
+          21,
+          11
+        ]
+      ]
+    },
+    "~": {
+      "name": "water",
+      "base": [
+        20,
+        8
+      ]
+    },
+    "T": {
+      "name": "palm",
+      "sprite": [
+        2,
+        10,
+        2,
+        2
+      ]
+    },
+    "R": {
+      "name": "rock",
+      "sprite": [
+        16,
+        10,
+        2,
+        2
+      ]
+    }
   },
   "players": {
-    "Blade":  { "img": "assets/na/char-blade.png" },
-    "Hunter": { "img": "assets/na/char-hunter.png" },
-    "Mystic": { "img": "assets/na/char-mystic.png" }
+    "Blade": {
+      "img": "assets/na/char-blade.png"
+    },
+    "Hunter": {
+      "img": "assets/na/char-hunter.png"
+    },
+    "Mystic": {
+      "img": "assets/na/char-mystic.png"
+    }
   },
-  "charSheet": { "cols": 4, "rows": 7, "dirCol": { "down": 0, "up": 1, "left": 2, "right": 3 }, "walkRows": [0, 1, 2, 3], "idleRow": 0, "attackRow": 5, "frameMs": 140 },
+  "charSheet": {
+    "cols": 4,
+    "rows": 7,
+    "dirCol": {
+      "down": 0,
+      "up": 1,
+      "left": 2,
+      "right": 3
+    },
+    "walkRows": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "idleRow": 0,
+    "attackRow": 5,
+    "frameMs": 140
+  },
   "mobs": {
-    "Sand Pup": { "img": "assets/na/mob-sandpup.png", "frames": 2, "frameMs": 300, "flipLeft": true }
+    "Sand Pup": {
+      "img": "assets/na/mob-sandpup.png",
+      "frames": 2,
+      "frameMs": 300,
+      "flipLeft": true
+    }
   },
   "drops": {
-    "pelt": { "img": "assets/na/item-pelt.png" },
-    "herb": { "img": "assets/na/item-herb.png" },
-    "default": { "img": "assets/na/coin.png" }
+    "pelt": {
+      "img": "assets/na/item-pelt.png"
+    },
+    "herb": {
+      "img": "assets/na/item-herb.png"
+    },
+    "default": {
+      "img": "assets/na/coin.png"
+    }
   },
   "audio": {
     "music": "assets/na/music.ogg",
-    "volume": { "music": 0.35, "sfx": 0.6 },
+    "volume": {
+      "music": 0.35,
+      "sfx": 0.6
+    },
     "sfx": {
       "hit": "assets/na/sword.ogg",
       "skill": "assets/na/sword.ogg",
@@ -34,6 +110,38 @@
       "died": "assets/na/game-over.ogg",
       "level_up": "assets/na/power-up.ogg",
       "use": "assets/na/power-up.ogg"
+    }
+  },
+  "art": {
+    "tiles": {
+      "sand": "assets/art/tile_sand.webp",
+      "dunes": "assets/art/tile_dunes.webp",
+      "water": "assets/art/tile_water.webp",
+      "ruins": "assets/art/tile_ruins.webp"
+    },
+    "players": {
+      "Blade": "assets/art/blade.webp",
+      "Hunter": "assets/art/hunter.webp",
+      "Mystic": "assets/art/mystic.webp"
+    },
+    "mobs": {
+      "Sand Pup": {
+        "img": "assets/art/hyena.webp",
+        "label": "ضبع الرمل",
+        "scale": 1.7
+      }
+    },
+    "sheet": {
+      "frame": 256,
+      "dirRow": {
+        "down": 0,
+        "up": 1,
+        "right": 2,
+        "left": 3
+      },
+      "idleCol": 0,
+      "walkCol": 1,
+      "playerScale": 2.0
     }
   }
 }

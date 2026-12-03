@@ -120,6 +120,15 @@ MIT (see LICENSE). The game, its code and its content are original work.
 
 السيرفر والكلاينت بدون أي مكتبات خارجية: .NET 8 فقط، وكلاينت JS خالص من غير build step.
 
+## Art / الأصول الفنية
+
+- `client-web/assets/art/` — Original painterly art generated exclusively for Rimal
+  (desert tiles, character and monster sprites, UI frames, login background).
+  Created for this project; not from any other game. All rights reserved to the project owner.
+- `client-web/assets/na/` — Ninja Adventure Asset Pack by Pixel-boy, CC0
+  (license: `assets/na/LICENSE.txt`) — legacy placeholder art, being phased out.
+- Portraits in `assets/` — original, generated for Rimal.
+
 ## Persistence / التخزين الدائم
 
 Accounts, characters, inventory and arena points are stored in a free-tier Neon Postgres
