@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>رمال — تجربة منظور أول</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#2a1a0a;font-family:Tahoma,sans-serif}
+  #hud{position:fixed;top:10px;right:10px;color:#ffe2a8;font-size:13px;background:rgba(20,10,0,.55);
+       padding:8px 12px;border-radius:10px;line-height:1.7;z-index:5;pointer-events:none}
+  #fps{position:fixed;top:10px;left:10px;color:#9fe3a0;font-size:12px;background:rgba(0,0,0,.45);
+       padding:4px 8px;border-radius:8px;z-index:5}
+  #cross{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;
+         background:rgba(255,226,160,.85);z-index:4;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="hud">تجربة منظور أول — اسحب بإصبعك/بالماوس تبص حوالين، وامشي بزرار «قدّم» أو W/السهم لفوق</div>
+<div id="fps"></div>
+<div id="cross"></div>
+<button id="fwd" style="position:fixed;bottom:26px;left:26px;width:86px;height:86px;border-radius:50%;
+  border:2px solid #c9a35f;background:rgba(40,22,6,.7);color:#ffe2a8;font-size:18px;z-index:6">قدّم</button>
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0xe8b877, 60, 260);
+scene.background = new THREE.Color(0xe8b877);
+
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 600);
+camera.position.set(0, 3.2, 18);
+
+// sun glow sprite
+const sunCv = document.createElement('canvas'); sunCv.width = sunCv.height = 256;
+const sg = sunCv.getContext('2d');
+const rg = sg.createRadialGradient(128,128,4,128,128,128);
+rg.addColorStop(0,'rgba(255,240,200,1)'); rg.addColorStop(0.25,'rgba(255,210,140,.55)'); rg.addColorStop(1,'rgba(255,200,120,0)');
+sg.fillStyle = rg; sg.fillRect(0,0,256,256);
+const sun = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(sunCv), depthWrite: false }));
+const skyCv = document.createElement('canvas'); skyCv.width = 4; skyCv.height = 256;
+const sk = skyCv.getContext('2d');
+const skyG = sk.createLinearGradient(0, 0, 0, 256);
+skyG.addColorStop(0, '#c98a4e'); skyG.addColorStop(0.45, '#e8b877'); skyG.addColorStop(0.75, '#f6d9a4'); skyG.addColorStop(1, '#f9e6bd');
+sk.fillStyle = skyG; sk.fillRect(0, 0, 4, 256);
+const sky = new THREE.Mesh(new THREE.SphereGeometry(480, 24, 16),
+  new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(skyCv), side: THREE.BackSide, depthWrite: false }));
+scene.add(sky);
+sun.scale.set(180,180,1); sun.position.set(-140, 90, -260); scene.add(sun);
+
+// dunes terrain from smooth noise
+const loader = new THREE.TextureLoader();
+const sandTex = loader.load('assets/art/tile_sand.webp');
+sandTex.wrapS = sandTex.wrapT = THREE.RepeatWrapping;
+sandTex.repeat.set(24, 24);
+const geo = new THREE.PlaneGeometry(500, 500, 120, 120);
+geo.rotateX(-Math.PI / 2);
+const pos = geo.attributes.position;
+for (let i = 0; i < pos.count; i++) {
+  const x = pos.getX(i), z = pos.getZ(i);
+  const h = Math.sin(x * 0.035) * Math.cos(z * 0.028) * 6
+          + Math.sin(x * 0.011 + 1.7) * 10 + Math.cos(z * 0.013 - 0.6) * 7
+          + Math.sin((x + z) * 0.06) * 1.2;
+  pos.setY(i, h);
+}
+geo.computeVertexNormals();
+const ground = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: sandTex, color: 0xdfb277 }));
+scene.add(ground);
+
+scene.add(new THREE.HemisphereLight(0xffe0b0, 0x8a5a2a, 0.95));
+const sunLight = new THREE.DirectionalLight(0xffd9a0, 1.15);
+sunLight.position.set(-80, 120, -120);
+scene.add(sunLight);
+
+function groundH(x, z) {
+  return Math.sin(x * 0.035) * Math.cos(z * 0.028) * 6
+       + Math.sin(x * 0.011 + 1.7) * 10 + Math.cos(z * 0.013 - 0.6) * 7
+       + Math.sin((x + z) * 0.06) * 1.2;
+}
+
+// warrior billboard (our painted sheet, south idle frame)
+const sheet = loader.load('assets/art/blade.webp');
+const f = 256;
+sheet.repeat.set(1 / 2, 1 / 4);           // 2 cols x 4 rows
+sheet.offset.set(0, 1 - 1 / 4);           // col 0, row 0 (south idle)
+sheet.colorSpace = THREE.SRGBColorSpace;
+const warrior = new THREE.Mesh(
+  new THREE.PlaneGeometry(5.2, 5.2),
+  new THREE.MeshBasicMaterial({ map: sheet, transparent: true, alphaTest: 0.15, side: THREE.DoubleSide })
+);
+warrior.position.set(0.5, groundH(0.5, 8) + 2.1, 8);
+scene.add(warrior);
+
+// look controls (drag) + forward button / W
+let yaw = 0, pitch = 0, dragging = false, lx = 0, ly = 0, forward = false;
+function down(x, y) { dragging = true; lx = x; ly = y; }
+function move(x, y) {
+  if (!dragging) return;
+  yaw -= (x - lx) * 0.0032;
+  pitch = Math.max(-0.9, Math.min(0.6, pitch - (y - ly) * 0.0026));
+  lx = x; ly = y;
+}
+renderer.domElement.addEventListener('pointerdown', e => down(e.clientX, e.clientY));
+addEventListener('pointermove', e => move(e.clientX, e.clientY));
+addEventListener('pointerup', () => dragging = false);
+addEventListener('keydown', e => { if (e.code === 'KeyW' || e.code === 'ArrowUp') forward = true; });
+addEventListener('keyup', e => { if (e.code === 'KeyW' || e.code === 'ArrowUp') forward = false; });
+const fb = document.getElementById('fwd');
+fb.addEventListener('pointerdown', e => { e.stopPropagation(); forward = true; });
+addEventListener('pointerup', () => forward = false);
+
+let last = performance.now(), frames = 0, fpsT = 0;
+const fpsEl = document.getElementById('fps');
+function tick(now) {
+  requestAnimationFrame(tick);
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  frames++; fpsT += dt;
+  if (fpsT > 0.5) { fpsEl.textContent = Math.round(frames / fpsT) + ' fps'; frames = 0; fpsT = 0; }
+  if (forward) {
+    camera.position.x -= Math.sin(yaw) * dt * 9;
+    camera.position.z -= Math.cos(yaw) * dt * 9;
+  }
+  camera.position.y = groundH(camera.position.x, camera.position.z) + 3.2;
+  camera.rotation.set(0, 0, 0);
+  camera.rotateY(yaw); camera.rotateX(pitch);
+  for (const o of scene.children) if (o.userData.billboard) o.lookAt(camera.position.x, o.position.y, camera.position.z);
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(tick);
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>
