@@ -33,10 +33,12 @@ html, body { height: 100%; background: #1a1611; color: #efe6d5; font-family: Tah
 #cv { background: #e7c98f; image-rendering: pixelated; touch-action: none; }
 
 #hud {
-  position: fixed; top: 8px; right: 8px; display: flex; gap: 14px;
+  position: fixed; top: 8px; right: 8px; display: flex; flex-direction: column; gap: 2px;
   background: rgba(26,22,17,.85); padding: 8px 14px; border-radius: 8px; font-size: 14px;
-  z-index: 5; max-width: 96vw; flex-wrap: wrap;
+  z-index: 5; max-width: 96vw; line-height: 1.5; overflow: hidden;
 }
+#hud-name { font-weight: bold; color: #e8b64c; white-space: nowrap; }
+#hud-row { display: flex; gap: 14px; white-space: nowrap; }
 #log {
   position: fixed; bottom: 150px; right: 8px; width: 300px; max-width: 70vw; max-height: 130px;
   overflow: hidden; font-size: 13px; color: #efe6d5; text-shadow: 0 1px 2px #000;
