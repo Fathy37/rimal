@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>رمال — Rimal</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="auth" class="panel">
+  <h1>رمال</h1>
+  <p class="sub">لعبة أونلاين — النسخة الأولى</p>
+  <input id="user" placeholder="اسم المستخدم" autocomplete="username" dir="ltr">
+  <input id="pass" type="password" placeholder="كلمة السر" autocomplete="current-password" dir="ltr">
+  <button id="btn-login">دخول</button>
+  <button id="btn-register" class="ghost">حساب جديد</button>
+  <p id="auth-msg" class="msg"></p>
+</div>
+
+<div id="create" class="panel hidden">
+  <h1>شخصية جديدة</h1>
+  <input id="char-name" placeholder="اسم الشخصية (إنجليزي، ٣-١٦ حرف)" dir="ltr">
+  <div class="classes">
+    <button class="cls" data-cls="Blade">⚔️ مقاتل<small>Blade</small></button>
+    <button class="cls" data-cls="Hunter">🏹 صياد<small>Hunter</small></button>
+    <button class="cls" data-cls="Mystic">✨ عارف<small>Mystic</small></button>
+  </div>
+  <p id="create-msg" class="msg"></p>
+</div>
+
+<div id="game" class="hidden">
+  <canvas id="cv"></canvas>
+
+  <div id="hud">
+    <span id="hud-name"></span>
+    <span id="hud-hp"></span>
+    <span id="hud-xp"></span>
+    <span id="hud-coins"></span>
+  </div>
+
+  <div id="log"></div>
+
+  <div id="chatbar" class="hidden">
+    <input id="chat-input" placeholder="اكتب رسالة…" maxlength="140">
+  </div>
+
+  <div id="inv-panel" class="hidden">
+    <h3>الشنطة</h3>
+    <div id="inv-coins"></div>
+    <div id="inv-list"></div>
+  </div>
+
+  <div id="death" class="hidden">
+    <div>متّ ☠</div>
+    <div id="death-count"></div>
+  </div>
+
+  <div id="touch">
+    <div id="joy"><div id="joy-knob"></div></div>
+    <div id="touch-btns">
+      <button id="btn-attack">ضربة</button>
+      <button id="btn-skill"></button>
+      <button id="btn-inv">شنطة</button>
+      <button id="btn-chat">شات</button>
+    </div>
+  </div>
+
+  <div id="help">تحرك: الأسهم/WASD أو العصا • هجوم: مسافة/⚔️ • مهارة: Q • شنطة: I • شات: Enter</div>
+</div>
+
+<script src="game.js"></script>
+</body>
+</html>

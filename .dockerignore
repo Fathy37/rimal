@@ -1,0 +1,7 @@
+data/
+bin/
+obj/
+**/bin/
+**/obj/
+tools/
+.git/

@@ -1,0 +1,644 @@
+// Rimal web client. Talks to the C# server over WebSocket (/ws).
+// All art/audio comes from assets/theme.json (Ninja Adventure Asset Pack,
+// Pixel-boy, CC0) so the look can be replaced without touching this file.
+// Works with keyboard (desktop) and touch (mobile).
+
+'use strict';
+
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d');
+ctx.imageSmoothingEnabled = false;
+
+const SKILLS = {
+  Blade:  { n: 'ضربة قوية', cd: 5000 },
+  Hunter: { n: 'سهم نافذ',  cd: 4000 },
+  Mystic: { n: 'جمرة',      cd: 4500 },
+};
+
+let ws = null;
+let theme = null;
+let map = null;                 // {w, h, rows:[string]}
+let you = 0;
+let myClass = 'Blade';
+let players = [], mobs = [], drops = [];
+let myName = '', myLevel = 1, myXp = 0, myNext = 100, myCoins = 0;
+let invItems = [];
+let floats = [];                // damage numbers {x,y,txt,color,until}
+let skillReadyAt = 0;
+let deadUntil = 0;
+
+// sprite/animation state (client-side only; server sends positions)
+const images = {};              // url -> Image
+const facing = {};              // entity key -> 'down'|'up'|'left'|'right'
+const lastPos = {};             // entity key -> {x,y,at}
+const attackFlash = {};         // player name -> timestamp until attack pose shows
+
+const IS_TOUCH = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+if (IS_TOUCH) document.body.classList.add('touch');
+
+// ---------- connect ----------
+
+function connect() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(`${proto}://${location.host}/ws`);
+  ws.onmessage = e => onMsg(JSON.parse(e.data));
+  ws.onclose = () => {
+    log('انقطع الاتصال بالسيرفر.', 'sys');
+    setTimeout(connect, 2000);
+  };
+}
+
+function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
+
+// ---------- audio ----------
+
+const audio = { unlocked: false, music: null, sfx: {} };
+
+function initAudio() {
+  const a = (theme || {}).audio || {};
+  if (a.music) {
+    audio.music = new Audio(a.music);
+    audio.music.loop = true;
+    audio.music.volume = (a.volume || {}).music ?? 0.35;
+  }
+  for (const [k, url] of Object.entries(a.sfx || {})) audio.sfx[k] = url;
+}
+
+function unlockAudio() {
+  if (audio.unlocked) return;
+  audio.unlocked = true;
+  if (audio.music) audio.music.play().catch(() => {});
+}
+window.addEventListener('pointerdown', unlockAudio);
+window.addEventListener('keydown', unlockAudio);
+
+function sfx(kind) {
+  if (!audio.unlocked) return;
+  const url = audio.sfx[kind];
+  if (!url) return;
+  const a = new Audio(url);
+  a.volume = ((theme.audio || {}).volume || {}).sfx ?? 0.6;
+  a.play().catch(() => {});
+}
+
+// ---------- auth / screens ----------
+
+$('btn-register').onclick = () => {
+  send({ t: 'register', user: $('user').value.trim(), pass: $('pass').value });
+};
+$('btn-login').onclick = () => {
+  send({ t: 'login', user: $('user').value.trim(), pass: $('pass').value });
+};
+document.querySelectorAll('.cls').forEach(b => {
+  b.onclick = () => {
+    myClass = b.dataset.cls;
+    send({ t: 'create_char', name: $('char-name').value.trim(), cls: b.dataset.cls });
+  };
+});
+
+function show(id) {
+  ['auth', 'create', 'game'].forEach(s => $(s).classList.toggle('hidden', s !== id));
+}
+
+// ---------- protocol ----------
+
+function onMsg(m) {
+  switch (m.t) {
+    case 'ok':
+      if (m.what === 'register') {
+        $('auth-msg').textContent = 'اتعمل الحساب. دوس دخول.';
+      } else if (m.what === 'login' && !m.hasChar) {
+        $('auth-msg').textContent = '';
+        show('create');
+      }
+      break;
+    case 'error':
+      if (!$('auth').classList.contains('hidden')) $('auth-msg').textContent = m.msg;
+      else if (!$('create').classList.contains('hidden')) $('create-msg').textContent = m.msg;
+      else log(m.msg, 'sys');
+      break;
+    case 'entered':
+      you = m.you; myName = m.name; myLevel = m.lv; myXp = m.xp; myNext = m.next;
+      $('btn-skill').textContent = (SKILLS[myClass] || {}).n || 'مهارة';
+      show('game');
+      resize();
+      break;
+    case 'map':
+      map = m;
+      break;
+    case 'snap':
+      notePositions(m.ps, m.ms);
+      players = m.ps; mobs = m.ms; drops = m.ds || [];
+      updateHud();
+      break;
+    case 'progress':
+      myLevel = m.lv; myXp = m.xp; myNext = m.next;
+      if (m.coins != null) myCoins = m.coins;
+      break;
+    case 'inv':
+      myCoins = m.coins;
+      invItems = m.items || [];
+      renderInv();
+      break;
+    case 'ev': {
+      const me = players.find(p => p.id === you);
+      if (m.k === 'hit' || m.k === 'skill') {
+        attackFlash[m.by] = performance.now() + 250;
+        sfx(m.k);
+        const mob = mobs.find(x => x.id === m.id);
+        if (mob) floats.push({
+          x: mob.x, y: mob.y, txt: '-' + m.dmg,
+          color: m.k === 'skill' ? '#f1c40f' : '#fff',
+          until: performance.now() + 700,
+        });
+      } else if (m.k === 'mob_hit') {
+        if (me && m.n === myName) {
+          floats.push({ x: me.x, y: me.y, txt: '-' + m.dmg, color: '#e74c3c', until: performance.now() + 700 });
+        }
+        log(`${m.n} اتضرب (${m.dmg})`, 'sys');
+      } else if (m.k === 'mob_down') {
+        sfx('mob_down');
+        log(`${m.by} قضى على جرو الرمل (+${m.xp} خبرة، +${m.coins} كوينز)`, 'sys');
+      } else if (m.k === 'level_up') {
+        sfx('level_up');
+        log(`${m.n} وصل لمستوى ${m.lv}!`, 'sys');
+      } else if (m.k === 'pickup') {
+        if (m.n === myName) sfx('pickup');
+        log(`${m.n} لقط ${m.ar}`, 'sys');
+      } else if (m.k === 'use') {
+        if (m.n === myName) sfx('use');
+        log(`${m.n} استخدم ${m.ar}`, 'sys');
+      } else if (m.k === 'died') {
+        log(`${m.n} مات`, 'sys');
+        if (m.n === myName) {
+          sfx('died');
+          deadUntil = performance.now() + 5000;
+          $('death').classList.remove('hidden');
+        }
+      } else if (m.k === 'revive') {
+        log(`${m.n} رجع للحياة`, 'sys');
+        if (m.n === myName) $('death').classList.add('hidden');
+      } else if (m.k === 'join') {
+        log(`${m.n} دخل اللعبة`, 'sys');
+      } else if (m.k === 'leave') {
+        log(`${m.n} خرج`, 'sys');
+      }
+      break;
+    }
+    case 'chat':
+      log(`${m.from}: ${m.msg}`);
+      break;
+  }
+}
+
+// Track facing + movement per entity from snapshot deltas (server sends none).
+function notePositions(ps, ms) {
+  const now = performance.now();
+  for (const p of ps) {
+    const k = 'p' + p.id, lp = lastPos[k];
+    if (lp && (lp.x !== p.x || lp.y !== p.y)) {
+      facing[k] = Math.abs(p.x - lp.x) >= Math.abs(p.y - lp.y)
+        ? (p.x > lp.x ? 'right' : 'left')
+        : (p.y > lp.y ? 'down' : 'up');
+      lastPos[k] = { x: p.x, y: p.y, at: now };
+    } else if (!lp) lastPos[k] = { x: p.x, y: p.y, at: 0 };
+  }
+  for (const m of ms) {
+    const k = 'm' + m.id, lp = lastPos[k];
+    if (lp && (lp.x !== m.x || lp.y !== m.y)) {
+      facing[k] = Math.abs(m.x - lp.x) >= Math.abs(m.y - lp.y)
+        ? (m.x > lp.x ? 'right' : 'left')
+        : (m.y > lp.y ? 'down' : 'up');
+      lastPos[k] = { x: m.x, y: m.y, at: now };
+    } else if (!lp) lastPos[k] = { x: m.x, y: m.y, at: 0 };
+  }
+}
+
+function isMoving(key) {
+  const lp = lastPos[key];
+  return !!lp && performance.now() - lp.at < 260;
+}
+
+// ---------- HUD / log / inventory ----------
+
+function updateHud() {
+  const me = players.find(p => p.id === you);
+  $('hud-name').textContent = myName ? `${myName} — مستوى ${myLevel}` : '';
+  if (me) $('hud-hp').textContent = `❤ ${me.hp}/${me.mhp}`;
+  $('hud-xp').textContent = `خبرة ${myXp}/${myNext}`;
+  $('hud-coins').textContent = `🪙 ${myCoins}`;
+}
+
+function log(text, cls) {
+  const el = $('log');
+  const d = document.createElement('div');
+  if (cls) d.className = cls;
+  d.textContent = text;
+  el.appendChild(d);
+  while (el.children.length > 8) el.removeChild(el.firstChild);
+}
+
+function renderInv() {
+  $('inv-coins').textContent = `🪙 ${myCoins} كوينز`;
+  const list = $('inv-list');
+  list.innerHTML = '';
+  if (!invItems.length) {
+    list.innerHTML = '<div class="inv-empty">فاضية — اضرب الوحوش ولمّع الغنائم</div>';
+    return;
+  }
+  for (const it of invItems) {
+    const row = document.createElement('div');
+    row.className = 'inv-row';
+    const icon = document.createElement('canvas');
+    icon.width = icon.height = 32;
+    icon.className = 'inv-icon';
+    const dctx = icon.getContext('2d');
+    dctx.imageSmoothingEnabled = false;
+    const spec = (theme.drops || {})[it.id] || (theme.drops || {}).default;
+    if (spec && images[spec.img]) dctx.drawImage(images[spec.img], 0, 0, 32, 32);
+    row.appendChild(icon);
+    const label = document.createElement('span');
+    label.textContent = `${it.ar} ×${it.qty}`;
+    row.appendChild(label);
+    if (it.use) {
+      const b = document.createElement('button');
+      b.textContent = 'استخدام';
+      b.onclick = () => send({ t: 'use', id: it.id });
+      row.appendChild(b);
+    }
+    list.appendChild(row);
+  }
+}
+
+// ---------- input: keyboard ----------
+
+const DIRS = {
+  ArrowUp: [0, -1], KeyW: [0, -1],
+  ArrowDown: [0, 1], KeyS: [0, 1],
+  ArrowLeft: [-1, 0], KeyA: [-1, 0],
+  ArrowRight: [1, 0], KeyD: [1, 0],
+};
+const held = new Set();
+
+window.addEventListener('keydown', e => {
+  if ($('game').classList.contains('hidden')) return;
+  const chatOpen = !$('chatbar').classList.contains('hidden');
+  if (e.code === 'Enter') {
+    toggleChat();
+    e.preventDefault();
+    return;
+  }
+  if (chatOpen) return;
+  if (e.code === 'Space') { doAttack(); e.preventDefault(); return; }
+  if (e.code === 'KeyQ') { doSkill(); return; }
+  if (e.code === 'KeyI') { toggleInv(); return; }
+  if (DIRS[e.code]) { held.add(e.code); e.preventDefault(); }
+});
+
+window.addEventListener('keyup', e => held.delete(e.code));
+
+setInterval(() => {
+  if (!map || $('game').classList.contains('hidden')) return;
+  for (const code of held) {
+    const d = DIRS[code];
+    if (d) { send({ t: 'move', dx: d[0], dy: d[1] }); break; }
+  }
+}, 170);
+
+// ---------- input: actions ----------
+
+function doAttack() { send({ t: 'attack' }); }
+
+function doSkill() {
+  const now = performance.now();
+  if (now < skillReadyAt) return;
+  const cd = (SKILLS[myClass] || {}).cd || 4000;
+  skillReadyAt = now + cd;
+  send({ t: 'skill' });
+  const b = $('btn-skill');
+  b.classList.add('cooling');
+  setTimeout(() => b.classList.remove('cooling'), cd);
+}
+
+function toggleChat() {
+  const bar = $('chatbar');
+  if (bar.classList.contains('hidden')) {
+    bar.classList.remove('hidden');
+    $('chat-input').focus();
+  } else {
+    const v = $('chat-input').value.trim();
+    if (v) send({ t: 'chat', msg: v });
+    $('chat-input').value = '';
+    bar.classList.add('hidden');
+    cv.focus();
+  }
+}
+
+function toggleInv() { $('inv-panel').classList.toggle('hidden'); }
+
+cv.addEventListener('pointerdown', e => {
+  if (IS_TOUCH) return; // on touch, use the buttons/joystick
+  const t = tileAt(e.clientX, e.clientY);
+  if (!t) return;
+  const mob = mobs.find(m => m.a && m.x === t.x && m.y === t.y);
+  if (mob) { doAttack(); return; }
+  const me = players.find(p => p.id === you);
+  if (me) {
+    const dx = t.x - me.x, dy = t.y - me.y;
+    if (Math.abs(dx) > Math.abs(dy)) send({ t: 'move', dx: Math.sign(dx), dy: 0 });
+    else if (dy !== 0) send({ t: 'move', dx: 0, dy: Math.sign(dy) });
+    else if (dx !== 0) send({ t: 'move', dx: Math.sign(dx), dy: 0 });
+  }
+});
+
+// ---------- input: touch controls ----------
+
+$('btn-attack').addEventListener('pointerdown', e => { e.preventDefault(); doAttack(); });
+$('btn-skill').addEventListener('pointerdown', e => { e.preventDefault(); doSkill(); });
+$('btn-inv').addEventListener('pointerdown', e => { e.preventDefault(); toggleInv(); });
+$('btn-chat').addEventListener('pointerdown', e => { e.preventDefault(); toggleChat(); });
+
+const joy = $('joy'), knob = $('joy-knob');
+let joyActive = false, joyDir = null, joyTimer = null, joyPointerId = null;
+
+function joyUpdate(e) {
+  const r = joy.getBoundingClientRect();
+  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  let dx = e.clientX - cx, dy = e.clientY - cy;
+  const max = r.width / 2;
+  const len = Math.hypot(dx, dy) || 1;
+  const clamped = Math.min(len, max);
+  dx = dx / len * clamped; dy = dy / len * clamped;
+  knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+  if (Math.abs(dx) < 8 && Math.abs(dy) < 8) joyDir = null;
+  else if (Math.abs(dx) > Math.abs(dy)) joyDir = [Math.sign(dx), 0];
+  else joyDir = [0, Math.sign(dy)];
+}
+
+joy.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  joyActive = true; joyPointerId = e.pointerId;
+  joy.setPointerCapture(e.pointerId);
+  joyUpdate(e);
+  if (!joyTimer) joyTimer = setInterval(() => {
+    if (joyDir && !$('game').classList.contains('hidden'))
+      send({ t: 'move', dx: joyDir[0], dy: joyDir[1] });
+  }, 170);
+});
+joy.addEventListener('pointermove', e => {
+  if (!joyActive || e.pointerId !== joyPointerId) return;
+  joyUpdate(e);
+});
+function joyEnd(e) {
+  if (e.pointerId !== joyPointerId) return;
+  joyActive = false; joyDir = null; joyPointerId = null;
+  clearInterval(joyTimer); joyTimer = null;
+  knob.style.transform = 'translate(-50%, -50%)';
+}
+joy.addEventListener('pointerup', joyEnd);
+joy.addEventListener('pointercancel', joyEnd);
+
+// ---------- rendering ----------
+
+function resize() {
+  const t = theme.tileSize;
+  const cols = Math.min(map ? map.w : 60, Math.floor(window.innerWidth / t));
+  const rows = Math.min(map ? map.h : 40, Math.floor(window.innerHeight / t));
+  cv.width = cols * t;
+  cv.height = rows * t;
+  ctx.imageSmoothingEnabled = false;
+}
+window.addEventListener('resize', resize);
+
+function camera() {
+  const me = players.find(p => p.id === you);
+  const t = theme.tileSize;
+  const cols = cv.width / t, rows = cv.height / t;
+  const cx = me ? me.x : map.w / 2, cy = me ? me.y : map.h / 2;
+  return {
+    ox: Math.max(0, Math.min(map.w - cols, Math.round(cx - cols / 2))),
+    oy: Math.max(0, Math.min(map.h - rows, Math.round(cy - rows / 2))),
+  };
+}
+
+function tileAt(clientX, clientY) {
+  if (!map || !theme) return null;
+  const r = cv.getBoundingClientRect();
+  const t = theme.tileSize;
+  const { ox, oy } = camera();
+  const x = Math.floor((clientX - r.left) / t) + ox;
+  const y = Math.floor((clientY - r.top) / t) + oy;
+  if (x < 0 || y < 0 || x >= map.w || y >= map.h) return null;
+  return { x, y };
+}
+
+function groundTile(ch, wx, wy) {
+  const spec = theme.tiles[ch] || theme.tiles['.'];
+  const v = spec.variants;
+  if (v && v.length) {
+    const h = ((wx * 73856093) ^ (wy * 19349663)) >>> 0;
+    const r = h % 100;
+    if (r < 9) return v[0];
+    if (r < 14 && v[1]) return v[1];
+  }
+  return spec.base;
+}
+
+function tilesetImg() { return images[theme.tileset]; }
+
+// draw a tileset region [col,row,wTiles,hTiles] anchored bottom-center on tile (gx,gy)
+function drawSpriteRegion(reg, gx, gy) {
+  const t = theme.tileSize, s = theme.src, ts = tilesetImg();
+  if (!ts) return;
+  const [c, r, w, h] = reg;
+  ctx.drawImage(
+    ts, c * s, r * s, w * s, h * s,
+    Math.round(gx * t + t / 2 - (w * t) / 2),
+    Math.round((gy + 1) * t - h * t),
+    w * t, h * t);
+}
+
+function draw() {
+  requestAnimationFrame(draw);
+  if (!map || !theme || $('game').classList.contains('hidden')) return;
+  const t = theme.tileSize;
+  const { ox, oy } = camera();
+  const cols = cv.width / t, rows = cv.height / t;
+  const ts = tilesetImg();
+
+  ctx.fillStyle = '#1a1207';
+  ctx.fillRect(0, 0, cv.width, cv.height);
+
+  // ground layer
+  if (ts) {
+    const s = theme.src;
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const wx = ox + x, wy = oy + y;
+        const ch = (map.rows[wy] || '')[wx] || '.';
+        // obstacles sit on sand: draw sand under them
+        const gch = (ch === 'T' || ch === 'R') ? '.' : ch;
+        const [c, r] = groundTile(gch, wx, wy);
+        ctx.drawImage(ts, c * s, r * s, s, s, x * t, y * t, t, t);
+      }
+    }
+  }
+
+  // ground drops (bobbing icons)
+  const bob = Math.sin(performance.now() / 300) * 2;
+  for (const d of drops) {
+    const spec = (theme.drops || {})[d.k] || (theme.drops || {}).default || {};
+    const img = spec.img && images[spec.img];
+    if (!img) continue;
+    const px = (d.x - ox) * t, py = (d.y - oy) * t + bob;
+    ctx.drawImage(img, px + t / 8, py + t / 8, t * 3 / 4, t * 3 / 4);
+  }
+
+  // obstacles + entities in one y-sorted pass so canopies overlap correctly
+  const drawables = [];
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const ch = (map.rows[oy + y] || '')[ox + x] || '.';
+      const spec = theme.tiles[ch];
+      if (spec && spec.sprite) drawables.push({ y: oy + y + 0.5, kind: 'tile', reg: spec.sprite, gx: x, gy: y });
+    }
+  }
+  for (const m of mobs) {
+    if (!m.a) continue;
+    drawables.push({ y: m.y, kind: 'mob', m });
+  }
+  for (const p of players) {
+    drawables.push({ y: p.y + 0.01, kind: 'player', p });
+  }
+  drawables.sort((a, b) => a.y - b.y);
+
+  for (const d of drawables) {
+    if (d.kind === 'tile') drawSpriteRegion(d.reg, d.gx, d.gy);
+    else if (d.kind === 'mob') drawMob(d.m, ox, oy);
+    else drawPlayer(d.p, ox, oy);
+  }
+
+  const now = performance.now();
+  floats = floats.filter(f => f.until > now);
+  for (const f of floats) {
+    const rise = (1 - (f.until - now) / 700) * 14;
+    ctx.fillStyle = f.color || '#fff';
+    ctx.font = 'bold 13px Tahoma';
+    ctx.textAlign = 'center';
+    ctx.strokeStyle = '#000'; ctx.lineWidth = 3;
+    const px = (f.x - ox) * t + t / 2, py = (f.y - oy) * t - 6 - rise;
+    ctx.strokeText(f.txt, px, py);
+    ctx.fillText(f.txt, px, py);
+  }
+
+  // death countdown
+  if (!$('death').classList.contains('hidden')) {
+    const left = Math.max(0, Math.ceil((deadUntil - now) / 1000));
+    $('death-count').textContent = left > 0 ? `هترجع بعد ${left} ثواني…` : 'بترجع…';
+  }
+}
+
+function drawPlayer(p, ox, oy) {
+  const t = theme.tileSize;
+  const spec = (theme.players || {})[p.c] || {};
+  const img = spec.img && images[spec.img];
+  const key = 'p' + p.id;
+  const gx = p.x - ox, gy = p.y - oy;
+  if (gx < -2 || gy < -2 || gx > cv.width / t + 1 || gy > cv.height / t + 1) return;
+
+  ctx.globalAlpha = p.dead ? 0.35 : 1;
+  if (img) {
+    const cs = theme.charSheet;
+    const s = theme.src;
+    const dir = facing[key] || 'down';
+    const col = (cs.dirCol || {})[dir] ?? 0;
+    let row = cs.idleRow || 0;
+    if (attackFlash[p.n] && attackFlash[p.n] > performance.now() && cs.attackRow != null) row = cs.attackRow;
+    else if (isMoving(key)) {
+      const wr = cs.walkRows || [0];
+      row = wr[Math.floor(performance.now() / (cs.frameMs || 140)) % wr.length];
+    }
+    ctx.drawImage(img, col * s, row * s, s, s, gx * t, gy * t, t, t);
+    if (p.id === you) {
+      ctx.strokeStyle = 'rgba(255,255,255,.85)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(gx * t + 1.5, gy * t + 1.5, t - 3, t - 3);
+    }
+  }
+  drawEntityOverlay(p.n, p.hp, p.mhp, gx, gy, p.id === you);
+  ctx.globalAlpha = 1;
+}
+
+function drawMob(m, ox, oy) {
+  const t = theme.tileSize;
+  const spec = (theme.mobs || {})[m.k] || {};
+  const img = spec.img && images[spec.img];
+  const key = 'm' + m.id;
+  const gx = m.x - ox, gy = m.y - oy;
+  if (gx < -2 || gy < -2 || gx > cv.width / t + 1 || gy > cv.height / t + 1) return;
+
+  if (img) {
+    const s = theme.src;
+    const frames = spec.frames || 1;
+    const f = Math.floor(performance.now() / (spec.frameMs || 300)) % frames;
+    const flip = spec.flipLeft && (facing[key] === 'left');
+    ctx.save();
+    if (flip) {
+      ctx.translate(gx * t + t, gy * t);
+      ctx.scale(-1, 1);
+      ctx.drawImage(img, f * s, 0, s, s, 0, 0, t, t);
+    } else {
+      ctx.drawImage(img, f * s, 0, s, s, gx * t, gy * t, t, t);
+    }
+    ctx.restore();
+    if (m.aggro) {
+      ctx.fillStyle = '#e74c3c';
+      ctx.font = 'bold 13px Tahoma';
+      ctx.textAlign = 'center';
+      ctx.fillText('!', gx * t + t / 2, gy * t - 12);
+    }
+  }
+  drawEntityOverlay(m.k === 'Sand Pup' ? 'جرو الرمل' : m.k, m.hp, m.mhp, gx, gy, false);
+}
+
+function drawEntityOverlay(label, hp, mhp, gx, gy, isYou) {
+  const t = theme.tileSize;
+  if (hp < mhp) {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(gx * t + 2, gy * t - 4, t - 4, 3);
+    ctx.fillStyle = '#e74c3c';
+    ctx.fillRect(gx * t + 2, gy * t - 4, (t - 4) * Math.max(0, hp) / mhp, 3);
+  }
+  ctx.font = '11px Tahoma';
+  ctx.textAlign = 'center';
+  ctx.strokeStyle = 'rgba(0,0,0,.8)';
+  ctx.lineWidth = 2.5;
+  ctx.fillStyle = isYou ? '#ffe27a' : '#fff';
+  const cx = gx * t + t / 2, ly = gy * t - 7;
+  ctx.strokeText(label, cx, ly);
+  ctx.fillText(label, cx, ly);
+}
+
+// ---------- boot ----------
+
+function loadImages() {
+  const urls = new Set();
+  if (theme.tileset) urls.add(theme.tileset);
+  for (const spec of Object.values(theme.players || {})) if (spec.img) urls.add(spec.img);
+  for (const spec of Object.values(theme.mobs || {})) if (spec.img) urls.add(spec.img);
+  for (const spec of Object.values(theme.drops || {})) if (spec.img) urls.add(spec.img);
+  return Promise.all([...urls].map(u => new Promise(res => {
+    const im = new Image();
+    im.onload = () => { images[u] = im; res(); };
+    im.onerror = () => res(); // missing art never blocks the game
+    im.src = u;
+  })));
+}
+
+(async () => {
+  theme = await (await fetch('assets/theme.json')).json();
+  initAudio();
+  await loadImages();
+  connect();
+  requestAnimationFrame(draw);
+})();

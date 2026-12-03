@@ -1,0 +1,39 @@
+{
+  "comment": "All visuals live here. Art is the Ninja Adventure Asset Pack by Pixel-boy (CC0) in assets/na/ — swap files or tile coordinates and the whole look changes without touching game code. tiles/sprite coords are 16px-source tile indices into na/tileset.png: [col,row] or [col,row,wTiles,hTiles].",
+  "tileSize": 32,
+  "src": 16,
+  "tileset": "assets/na/tileset.png",
+  "tiles": {
+    ".": { "name": "sand",  "base": [20, 11], "variants": [[19, 11], [21, 11]] },
+    "~": { "name": "water", "base": [20, 8] },
+    "T": { "name": "palm",  "sprite": [2, 10, 2, 2] },
+    "R": { "name": "rock",  "sprite": [16, 10, 2, 2] }
+  },
+  "players": {
+    "Blade":  { "img": "assets/na/char-blade.png" },
+    "Hunter": { "img": "assets/na/char-hunter.png" },
+    "Mystic": { "img": "assets/na/char-mystic.png" }
+  },
+  "charSheet": { "cols": 4, "rows": 7, "dirCol": { "down": 0, "up": 1, "left": 2, "right": 3 }, "walkRows": [0, 1, 2, 3], "idleRow": 0, "attackRow": 5, "frameMs": 140 },
+  "mobs": {
+    "Sand Pup": { "img": "assets/na/mob-sandpup.png", "frames": 2, "frameMs": 300, "flipLeft": true }
+  },
+  "drops": {
+    "pelt": { "img": "assets/na/item-pelt.png" },
+    "herb": { "img": "assets/na/item-herb.png" },
+    "default": { "img": "assets/na/coin.png" }
+  },
+  "audio": {
+    "music": "assets/na/music.ogg",
+    "volume": { "music": 0.35, "sfx": 0.6 },
+    "sfx": {
+      "hit": "assets/na/sword.ogg",
+      "skill": "assets/na/sword.ogg",
+      "mob_down": "assets/na/kill.ogg",
+      "pickup": "assets/na/pickup.ogg",
+      "died": "assets/na/game-over.ogg",
+      "level_up": "assets/na/power-up.ogg",
+      "use": "assets/na/power-up.ogg"
+    }
+  }
+}

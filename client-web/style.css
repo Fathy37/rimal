@@ -1,0 +1,108 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; background: #1a1611; color: #efe6d5; font-family: Tahoma, Arial, sans-serif; }
+
+.hidden { display: none !important; }
+
+.panel {
+  max-width: 340px; margin: 12vh auto 0; padding: 28px 24px;
+  background: #262017; border: 1px solid #4a3d2a; border-radius: 12px;
+  display: flex; flex-direction: column; gap: 12px; text-align: center;
+}
+.panel h1 { font-size: 34px; letter-spacing: 1px; color: #e8b64c; }
+.sub { color: #a99a7e; margin-top: -8px; font-size: 13px; }
+.panel input {
+  padding: 12px; border-radius: 8px; border: 1px solid #4a3d2a;
+  background: #1a1611; color: #efe6d5; font-size: 15px; text-align: center;
+}
+.panel button {
+  padding: 12px; border-radius: 8px; border: 0; cursor: pointer;
+  background: #e8b64c; color: #241c0c; font-size: 16px; font-weight: bold;
+}
+.panel button.ghost { background: transparent; border: 1px solid #e8b64c; color: #e8b64c; }
+.msg { min-height: 20px; color: #e06c5f; font-size: 14px; }
+
+.classes { display: flex; gap: 8px; }
+.classes .cls {
+  flex: 1; padding: 14px 4px; background: #1a1611; color: #efe6d5;
+  border: 1px solid #4a3d2a !important; font-size: 15px; line-height: 1.5;
+}
+.classes .cls small { display: block; color: #a99a7e; font-weight: normal; }
+.classes .cls:hover { border-color: #e8b64c !important; }
+
+#game { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+#cv { background: #e7c98f; image-rendering: pixelated; touch-action: none; }
+
+#hud {
+  position: fixed; top: 8px; right: 8px; display: flex; gap: 14px;
+  background: rgba(26,22,17,.85); padding: 8px 14px; border-radius: 8px; font-size: 14px;
+  z-index: 5; max-width: 96vw; flex-wrap: wrap;
+}
+#log {
+  position: fixed; bottom: 150px; right: 8px; width: 300px; max-width: 70vw; max-height: 130px;
+  overflow: hidden; font-size: 13px; color: #efe6d5; text-shadow: 0 1px 2px #000;
+  display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; z-index: 5;
+  pointer-events: none;
+}
+#log .sys { color: #e8b64c; }
+#chatbar { position: fixed; bottom: 118px; right: 8px; width: 300px; max-width: 70vw; z-index: 6; }
+#chat-input {
+  width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #4a3d2a;
+  background: rgba(26,22,17,.92); color: #efe6d5; font-size: 16px;
+}
+#help {
+  position: fixed; bottom: 8px; left: 8px; color: #6f6350; font-size: 12px; z-index: 4;
+}
+
+/* inventory */
+#inv-panel {
+  position: fixed; top: 60px; left: 8px; width: 220px; max-height: 60vh; overflow: auto;
+  background: rgba(26,22,17,.95); border: 1px solid #4a3d2a; border-radius: 10px;
+  padding: 12px; z-index: 7;
+}
+#inv-panel h3 { color: #e8b64c; margin-bottom: 8px; }
+#inv-coins { color: #f1c40f; margin-bottom: 8px; }
+.inv-row {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 6px 2px; border-top: 1px solid #33291d; font-size: 14px;
+}
+.inv-row button {
+  padding: 4px 10px; border-radius: 6px; border: 0; background: #e8b64c;
+  color: #241c0c; font-weight: bold; cursor: pointer;
+}
+.inv-empty { color: #6f6350; font-size: 13px; }
+
+/* death overlay */
+#death {
+  position: fixed; inset: 0; display: flex; flex-direction: column; gap: 10px;
+  align-items: center; justify-content: center; z-index: 20;
+  background: rgba(20,8,8,.72); font-size: 34px; color: #e06c5f;
+}
+#death-count { font-size: 18px; color: #efe6d5; }
+
+/* touch controls */
+#touch { display: none; }
+body.touch #touch { display: block; }
+body.touch #help { display: none; }
+body.touch #log { bottom: 170px; }
+
+#joy {
+  position: fixed; bottom: 26px; left: 22px; width: 118px; height: 118px;
+  border-radius: 50%; background: rgba(26,22,17,.45); border: 2px solid rgba(232,182,76,.5);
+  z-index: 10; touch-action: none;
+}
+#joy-knob {
+  position: absolute; left: 50%; top: 50%; width: 46px; height: 46px;
+  border-radius: 50%; background: rgba(232,182,76,.85);
+  transform: translate(-50%, -50%);
+}
+#touch-btns {
+  position: fixed; bottom: 26px; right: 14px; z-index: 10;
+  display: grid; grid-template-columns: 64px 64px; gap: 10px;
+}
+#touch-btns button {
+  width: 64px; height: 64px; border-radius: 50%; border: 2px solid rgba(232,182,76,.5);
+  background: rgba(26,22,17,.65); color: #efe6d5; font-size: 24px; touch-action: manipulation;
+}
+#btn-skill { font-size: 13px !important; font-weight: bold; }
+#touch-btns button:active { background: rgba(232,182,76,.7); color: #241c0c; }
+#btn-skill.cooling { opacity: .35; }

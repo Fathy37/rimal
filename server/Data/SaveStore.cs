@@ -1,0 +1,167 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Rimal.Server.Data;
+
+/// <summary>
+/// JSON-file account store. Passwords are salted SHA-256 hashes; the plain
+/// password is never stored. One character per account in this slice.
+/// </summary>
+public sealed class SaveStore
+{
+    private sealed class ItemRecord
+    {
+        public string Id { get; set; } = "";
+        public int Qty { get; set; }
+    }
+
+    private sealed class CharRecord
+    {
+        public string Name { get; set; } = "";
+        public string Class { get; set; } = "Blade";
+        public int Level { get; set; } = 1;
+        public int Xp { get; set; } = 0;
+        public int Coins { get; set; } = 0;
+        public List<ItemRecord> Inv { get; set; } = new();
+    }
+
+    private sealed class AccountRecord
+    {
+        public string Salt { get; set; } = "";
+        public string Hash { get; set; } = "";
+        public CharRecord? Char { get; set; }
+    }
+
+    private sealed class Db
+    {
+        public Dictionary<string, AccountRecord> Users { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private readonly string _path;
+    private readonly object _gate = new();
+    private readonly Db _db;
+
+    public SaveStore(string path)
+    {
+        _path = path;
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        if (File.Exists(path))
+        {
+            try
+            {
+                _db = JsonSerializer.Deserialize<Db>(File.ReadAllText(path)) ?? new Db();
+            }
+            catch
+            {
+                _db = new Db();
+            }
+        }
+        else
+        {
+            _db = new Db();
+        }
+    }
+
+    private static string Hash(string salt, string password)
+    {
+        byte[] bytes = SHA256.HashData(Encoding.UTF8.GetBytes(salt + ":" + password));
+        return Convert.ToHexString(bytes);
+    }
+
+    public bool TryRegister(string user, string password, out string error)
+    {
+        error = "";
+        if (user.Length < 3 || user.Length > 20 || !user.All(char.IsLetterOrDigit))
+        {
+            error = "Username must be 3-20 letters or digits.";
+            return false;
+        }
+        if (password.Length < 4 || password.Length > 64)
+        {
+            error = "Password must be 4-64 characters.";
+            return false;
+        }
+        lock (_gate)
+        {
+            if (_db.Users.ContainsKey(user))
+            {
+                error = "That username is taken.";
+                return false;
+            }
+            string salt = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+            _db.Users[user] = new AccountRecord { Salt = salt, Hash = Hash(salt, password) };
+            Save();
+            return true;
+        }
+    }
+
+    public bool TryLogin(string user, string password)
+    {
+        lock (_gate)
+        {
+            if (!_db.Users.TryGetValue(user, out var rec)) return false;
+            return rec.Hash == Hash(rec.Salt, password);
+        }
+    }
+
+    /// <summary>Returns null when the account has no character yet.</summary>
+    public (string name, string cls, int level, int xp, int coins, List<(string id, int qty)> inv)? GetChar(string user)
+    {
+        lock (_gate)
+        {
+            var c = _db.Users[user].Char;
+            if (c == null) return null;
+            return (c.Name, c.Class, c.Level, c.Xp, c.Coins, c.Inv.Select(i => (i.Id, i.Qty)).ToList());
+        }
+    }
+
+    public bool CreateChar(string user, string name, string cls, out string error)
+    {
+        error = "";
+        name = name.Trim();
+        if (name.Length < 3 || name.Length > 16 || !name.All(c => char.IsLetterOrDigit(c) || c == '_'))
+        {
+            error = "Character name must be 3-16 letters, digits or _.";
+            return false;
+        }
+        lock (_gate)
+        {
+            if (_db.Users[user].Char != null)
+            {
+                error = "This account already has a character.";
+                return false;
+            }
+            if (_db.Users.Values.Any(a => a.Char != null && string.Equals(a.Char.Name, name, StringComparison.OrdinalIgnoreCase)))
+            {
+                error = "That character name is taken.";
+                return false;
+            }
+            _db.Users[user].Char = new CharRecord { Name = name, Class = cls };
+            Save();
+            return true;
+        }
+    }
+
+    public void SaveChar(string user, int level, int xp, int coins, List<(string id, int qty)> inv)
+    {
+        lock (_gate)
+        {
+            var c = _db.Users[user].Char;
+            if (c == null) return;
+            c.Level = level;
+            c.Xp = xp;
+            c.Coins = coins;
+            c.Inv = inv.Select(i => new ItemRecord { Id = i.id, Qty = i.qty }).ToList();
+            Save();
+        }
+    }
+
+    private void Save()
+    {
+        string tmp = _path + ".tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(_db, new JsonSerializerOptions { WriteIndented = true }));
+        File.Move(tmp, _path, overwrite: true);
+    }
+}
