@@ -47,6 +47,9 @@ const loader = new GLTFLoader();
 loader.setMeshoptDecoder(MeshoptDecoder);
 const load = u => new Promise((res, rej) => loader.load(u, res, undefined, rej));
 
+const MANUAL = /manual=1/.test(location.search);
+let simMs = 0; const timers = [];
+function later(fn, ms) { if (!MANUAL) return setTimeout(fn, ms); const t = { at: simMs + ms, fn }; timers.push(t); return t; }
 const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5));
@@ -90,12 +93,12 @@ function play(name, fade = 0.2) {
   current = name;
   document.querySelectorAll('#bar button').forEach(b => b.classList.toggle('on', b.dataset.k === name));
   document.getElementById('cur').textContent = LABELS[name];
-  if (name === 'spell') setTimeout(spellFx, 380);
-  if (name === 'sword') setTimeout(() => FX.sandPuff(front(1.3)), 300);
+  if (name === 'spell') later(spellFx, 380);
+  if (name === 'sword') later(() => FX.sandPuff(front(1.3)), 300);
   if (name === 'hit') FX.spawnDamage(front(0.1, 1.9), 37, false);
   if (ONCE[name] && name !== 'death') {
-    clearTimeout(play._t);
-    play._t = setTimeout(() => { if (current === name) play('idle', 0.25); }, a.getClip().duration * 1000 - 100);
+    if (!MANUAL) clearTimeout(play._t);
+    play._t = later(() => { if (current === name) play('idle', 0.25); }, a.getClip().duration * 1000 - 100);
   }
 }
 function front(d, y = 1.1) {
@@ -106,7 +109,7 @@ function spellFx() {
   const hand = model.getObjectByName('hand_r');
   const p = new THREE.Vector3(); if (hand) hand.getWorldPosition(p);
   FX.glow(p, 0x66aaff);
-  setTimeout(() => { const e = front(3.2, 1.0); FX.explode(e); FX.glow(e, 0xff8844); FX.spawnDamage(e, 128, true); }, 350);
+  later(() => { const e = front(3.2, 1.0); FX.explode(e); FX.glow(e, 0xff8844); FX.spawnDamage(e, 128, true); }, 350);
 }
 
 Promise.all([load('assets/models/ubc_male.glb'), load('assets/models/AnimationLibrary_Godot_Standard.gltf')]).then(([body, lib]) => {
@@ -142,10 +145,18 @@ Promise.all([load('assets/models/ubc_male.glb'), load('assets/models/AnimationLi
 function demo() {
   const seq = [['idle', 1200], ['walk', 2200], ['jog', 2200], ['sprint', 2200], ['sword', 1800], ['spell', 2400], ['hit', 1500], ['death', 2500]];
   let t = 0;
-  for (const [n, d] of seq) { setTimeout(() => play(n), t); t += d; }
-  setTimeout(() => play('idle'), t + 300);
+  for (const [n, d] of seq) { later(() => play(n), t); t += d; }
+  later(() => play('idle'), t + 300);
 }
-window.ANIM = { play, demo };
+function tick(dt) {
+  if (MANUAL) { simMs += dt * 1000; for (let i = timers.length - 1; i >= 0; i--) if (timers[i].at <= simMs) { const t = timers.splice(i, 1)[0]; t.fn(); } }
+  if (mixer) mixer.update(dt);
+  camA += dt * 0.12;
+  cam.position.set(Math.sin(camA) * 5.2, 1.7, Math.cos(camA) * 5.2);
+  cam.lookAt(0, 1.0, 0);
+  FX.update(dt);
+}
+window.ANIM = { play, demo, step(n, dt = 1 / 30) { for (let i = 0; i < n; i++) tick(dt); renderer.render(scene, cam); } };
 
 let camA = 0.6, drag = null;
 canvas.addEventListener('pointerdown', e => { drag = e.clientX; });
@@ -157,12 +168,9 @@ function resize() {
 }
 addEventListener('resize', resize); resize();
 const clock = new THREE.Clock();
-renderer.setAnimationLoop(() => {
+if (!MANUAL) renderer.setAnimationLoop(() => {
   const dt = Math.min(0.05, clock.getDelta());
-  if (mixer) mixer.update(dt);
-  if (drag == null) camA += dt * 0.12;
-  cam.position.set(Math.sin(camA) * 5.2, 1.7, Math.cos(camA) * 5.2);
-  cam.lookAt(0, 1.0, 0);
-  FX.update(dt);
+  if (drag != null) { if (mixer) mixer.update(dt); FX.update(dt); cam.position.set(Math.sin(camA) * 5.2, 1.7, Math.cos(camA) * 5.2); cam.lookAt(0, 1.0, 0); }
+  else tick(dt);
   renderer.render(scene, cam);
 });
