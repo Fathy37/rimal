@@ -715,14 +715,14 @@ function step(dt) {
 let cinemaT = 0;
 function cinemaCam(dt) {
   cinemaT += dt;
-  const a = 0.7 + cinemaT * 0.05;
-  const r = 12.5;
+  const a = 0.7 + cinemaT * 0.045;
+  const r = 15.5;
   const ex = px + Math.sin(a) * r;
   const ez = pz + Math.cos(a) * r;
-  const ey = terrainH(ex, ez) + 3.2 + Math.sin(cinemaT * 0.32) * 0.35;
+  const ey = terrainH(ex, ez) + 5.4 + Math.sin(cinemaT * 0.3) * 0.3;
   cam.position.set(ex, ey, ez);
   camPos.copy(cam.position);
-  cam.lookAt(px, terrainH(px, pz) + 1.25, pz);
+  cam.lookAt(px, terrainH(px, pz) + 2.4, pz);
 
   const gy = terrainH(px, pz);
   playerShadow.position.set(px, gy + 0.04, pz);
