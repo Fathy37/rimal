@@ -40,9 +40,9 @@ web client. Everything here — code, map, names, monsters, items — is origina
 
 الفرق بين الكلاسات محسوس في اللعب: صحة، سرعة حركة، مدى، ضرر، ومهارة مختلفة تماماً.
 
-| | بليد Blade | هانتر Hunter | ميستيك Mystic |
+| | السيّاف | الرامي | العارف |
 |---|---|---|---|
-| الصحة (مستوى ١) | 150 ❤ | 100 ❤ | 85 ❤ |
+| الصحة (مستوى ١) | 150 ❤ | 110 ❤ | 85 ❤ |
 | سرعة الحركة | بطيء (190ms/خطوة) | الأسرع (135ms/خطوة) | متوسط (170ms/خطوة) |
 | مدى الضربة | قريب جداً (1.8) | بعيد جداً (5.5) | متوسط (4.5) |
 | ضرر الضربة | 10–16 | 6–9 | 7–11 |
@@ -56,8 +56,13 @@ web client. Everything here — code, map, names, monsters, items — is origina
 ## What is deliberately missing (next steps)
 
 - Quests, NPCs, more maps and mob kinds
-- Parties, trading, PvP
-- More item types and equipment
+- Parties, trading, PvP (الأرينا والبطولات)
+- More item types and equipment (اللبس والمظهر)
+
+## أوتو كومبات والتطور
+
+- زرار «أوتو» (أو حرف Z): الشخصية بتجري على أقرب وحش وتضربه لوحدها، وأي حركة أو ضربة منك بتوقف الأوتو فوراً وترجعلك التحكم.
+- التطور مفتوح من مستوى 1 لحد 50+: كل مستوى محتاج `المستوى × 100` خبرة، وبيكسب +20 صحة و+2 ضرر.
 
 ## Architecture
 

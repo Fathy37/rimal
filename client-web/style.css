@@ -108,3 +108,15 @@ body.touch #log { bottom: 170px; }
 #btn-skill { font-size: 13px !important; font-weight: bold; }
 #touch-btns button:active { background: rgba(232,182,76,.7); color: #241c0c; }
 #btn-skill.cooling { opacity: .35; }
+#btn-auto.on { background: rgba(232,182,76,.85) !important; color: #241c0c !important; }
+/* class cards with portraits */
+.classes .cls { padding: 0 0 10px !important; overflow: hidden; display: flex; flex-direction: column; gap: 3px; }
+.classes .cls img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
+.classes .cls b { font-size: 17px; color: #e8b64c; margin-top: 6px; }
+.classes .cls small.st { font-size: 11px; color: #8f8268; padding: 0 4px; }
+/* inventory identity row */
+#inv-who { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+#inv-who img { width: 56px; height: 56px; border-radius: 8px; object-fit: cover; border: 1px solid #4a3d2a; }
+#inv-name { color: #efe6d5; font-weight: bold; }
+#inv-class { color: #a99a7e; font-size: 13px; }
+#create { width: min(600px, 94vw) !important; }

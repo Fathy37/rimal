@@ -14,6 +14,9 @@ const SKILLS = {
   Hunter: { n: 'سهم نافذ',  cd: 4000 },
   Mystic: { n: 'جمرة',      cd: 4500 },
 };
+const CLASS_AR = { Blade: 'السيّاف', Hunter: 'الرامي', Mystic: 'العارف' };
+const PORTRAITS = { Blade: 'assets/portraits/sayyaf.jpg', Hunter: 'assets/portraits/rami.jpg', Mystic: 'assets/portraits/arif.jpg' };
+const RANGES = { Blade: 1.8, Hunter: 5.5, Mystic: 4.5 }; // basic attack range, tiles (mirrors server)
 
 let ws = null;
 let theme = null;
@@ -227,7 +230,7 @@ function isMoving(key) {
 
 function updateHud() {
   const me = players.find(p => p.id === you);
-  $('hud-name').textContent = myName ? `${myName} — مستوى ${myLevel}` : '';
+  $('hud-name').textContent = myName ? `${myName} — ${CLASS_AR[myClass] || ''} — مستوى ${myLevel}` : '';
   if (me) $('hud-hp').textContent = `❤ ${me.hp}/${me.mhp}`;
   $('hud-xp').textContent = `خبرة ${myXp}/${myNext}`;
   $('hud-coins').textContent = `🪙 ${myCoins}`;
@@ -243,6 +246,9 @@ function log(text, cls) {
 }
 
 function renderInv() {
+  $('inv-portrait').src = PORTRAITS[myClass] || '';
+  $('inv-name').textContent = myName;
+  $('inv-class').textContent = `${CLASS_AR[myClass] || ''} — مستوى ${myLevel}`;
   $('inv-coins').textContent = `🪙 ${myCoins} كوينز`;
   const list = $('inv-list');
   list.innerHTML = '';
@@ -296,7 +302,8 @@ window.addEventListener('keydown', e => {
   if (e.code === 'Space') { doAttack(); e.preventDefault(); return; }
   if (e.code === 'KeyQ') { doSkill(); return; }
   if (e.code === 'KeyI') { toggleInv(); return; }
-  if (DIRS[e.code]) { held.add(e.code); e.preventDefault(); }
+  if (e.code === 'KeyZ') { setAuto(!auto); return; }
+  if (DIRS[e.code]) { setAuto(false); held.add(e.code); e.preventDefault(); }
 });
 
 window.addEventListener('keyup', e => held.delete(e.code));
@@ -309,11 +316,43 @@ setInterval(() => {
   }
 }, 140);
 
+// ---------- auto-combat: chase + attack the nearest mob; any manual input stops it ----------
+
+let auto = false;
+function setAuto(on) {
+  if (auto === on) return;
+  auto = on;
+  const b = $('btn-auto');
+  if (b) b.classList.toggle('on', auto);
+  log(auto ? 'الأوتو شغال: هيقاتل أقرب وحش لوحده. أي حركة منك بتوقفه.' : 'الأوتو اتوقف.', 'sys');
+}
+
+setInterval(() => {
+  if (!auto || !map || $('game').classList.contains('hidden')) return;
+  if (deadUntil > performance.now()) return;
+  const me = players.find(p => p.id === you);
+  if (!me || me.dead) return;
+  const rng = (RANGES[myClass] || 1.8) + 0.25;
+  let best = null, bd = 6.5; // auto aggro radius
+  for (const m of mobs) {
+    if (!m.a) continue;
+    const d = Math.hypot(m.x - me.x, m.y - me.y);
+    if (d < bd) { bd = d; best = m; }
+  }
+  if (!best) return;
+  if (bd <= rng) { send({ t: 'attack' }); return; }
+  const dx = best.x - me.x, dy = best.y - me.y;
+  if (Math.abs(dx) > Math.abs(dy)) send({ t: 'move', dx: Math.sign(dx), dy: 0 });
+  else if (dy !== 0) send({ t: 'move', dx: 0, dy: Math.sign(dy) });
+  else if (dx !== 0) send({ t: 'move', dx: Math.sign(dx), dy: 0 });
+}, 230);
+
 // ---------- input: actions ----------
 
-function doAttack() { send({ t: 'attack' }); }
+function doAttack() { setAuto(false); send({ t: 'attack' }); }
 
 function doSkill() {
+  setAuto(false);
   const now = performance.now();
   if (now < skillReadyAt) return;
   const cd = (SKILLS[myClass] || {}).cd || 4000;
@@ -342,6 +381,7 @@ function toggleInv() { $('inv-panel').classList.toggle('hidden'); }
 
 cv.addEventListener('pointerdown', e => {
   if (IS_TOUCH) return; // on touch, use the buttons/joystick
+  setAuto(false);
   const t = tileAt(e.clientX, e.clientY);
   if (!t) return;
   const mob = mobs.find(m => m.a && m.x === t.x && m.y === t.y);
@@ -358,6 +398,7 @@ cv.addEventListener('pointerdown', e => {
 // ---------- input: touch controls ----------
 
 $('btn-attack').addEventListener('pointerdown', e => { e.preventDefault(); doAttack(); });
+$('btn-auto').addEventListener('pointerdown', e => { e.preventDefault(); setAuto(!auto); });
 $('btn-skill').addEventListener('pointerdown', e => { e.preventDefault(); doSkill(); });
 $('btn-inv').addEventListener('pointerdown', e => { e.preventDefault(); toggleInv(); });
 $('btn-chat').addEventListener('pointerdown', e => { e.preventDefault(); toggleChat(); });
@@ -381,6 +422,7 @@ function joyUpdate(e) {
 
 joy.addEventListener('pointerdown', e => {
   e.preventDefault();
+  setAuto(false);
   joyActive = true; joyPointerId = e.pointerId;
   joy.setPointerCapture(e.pointerId);
   joyUpdate(e);
@@ -411,6 +453,30 @@ function resize() {
   cv.width = cols * t;
   cv.height = rows * t;
   ctx.imageSmoothingEnabled = false;
+  gradeG = gradeM = gradeV = null; // rebuild grade gradients for the new size
+}
+
+// warm desert grade + vignette gradients, cached per canvas size
+let gradeG = null, gradeM = null, gradeV = null;
+function buildGrade() {
+  const w = cv.width, h = cv.height;
+  gradeG = ctx.createLinearGradient(0, 0, 0, h);
+  gradeG.addColorStop(0, 'rgba(255,196,110,0.10)');
+  gradeG.addColorStop(0.6, 'rgba(120,60,10,0.10)');
+  gradeG.addColorStop(1, 'rgba(58,26,4,0.22)');
+  gradeM = ctx.createLinearGradient(0, 0, 0, h);
+  gradeM.addColorStop(0, '#fff6e6');
+  gradeM.addColorStop(1, '#e6c49c');
+  gradeV = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.40, w / 2, h / 2, Math.max(w, h) * 0.72);
+  gradeV.addColorStop(0, 'rgba(20,10,0,0)');
+  gradeV.addColorStop(1, 'rgba(24,12,0,0.34)');
+}
+
+function drawShadow(sx, sy, rx, ry) {
+  ctx.fillStyle = 'rgba(46,24,6,.38)';
+  ctx.beginPath();
+  ctx.ellipse(sx, sy, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fill();
 }
 window.addEventListener('resize', resize);
 
@@ -517,10 +583,25 @@ function draw() {
   drawables.sort((a, b) => a.y - b.y);
 
   for (const d of drawables) {
-    if (d.kind === 'tile') drawSpriteRegion(d.reg, d.gx, d.gy);
-    else if (d.kind === 'mob') drawMob(d.m, ox, oy);
-    else drawPlayer(d.p, ox, oy);
+    if (d.kind === 'tile') {
+      drawShadow(d.gx * t + t / 2, (d.gy + 1) * t - 3, t * 0.55, t * 0.16);
+      drawSpriteRegion(d.reg, d.gx, d.gy);
+    } else if (d.kind === 'mob') {
+      drawShadow((d.m.x - ox) * t + t / 2, (d.m.y - oy + 1) * t - 2, t * 0.34, t * 0.12);
+      drawMob(d.m, ox, oy);
+    } else {
+      drawShadow((d.p.x - ox) * t + t / 2, (d.p.y - oy + 1) * t - 2, t * 0.34, t * 0.12);
+      drawPlayer(d.p, ox, oy);
+    }
   }
+
+  // warm desert grade + vignette (visual only; damage numbers drawn after stay crisp)
+  if (!gradeG) buildGrade();
+  ctx.fillStyle = gradeG; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.fillStyle = gradeM; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = gradeV; ctx.fillRect(0, 0, cv.width, cv.height);
 
   const now = performance.now();
   floats = floats.filter(f => f.until > now);
