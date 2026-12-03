@@ -18,15 +18,18 @@ public sealed class ClassParams
     public required int SkillCdMs { get; init; }
     public required double SkillRange { get; init; }
     public required double SkillMult { get; init; }      // skill damage = basic roll * mult
+    public required int MaxHp { get; init; }             // level-1 hit points; +20 per level for every class
+    public required int MoveCdMs { get; init; }          // lower = faster movement
+    public bool SkillHeal { get; init; }                 // skill also heals the caster for the damage dealt
 }
 
 public static class CharClasses
 {
     public static readonly ClassParams[] All =
     {
-        new() { Name = "Blade",  SkillName = "ضربة قوية", Range = 1.8, AttackCdMs = 900,  DmgMin = 8, DmgMax = 13, SkillCdMs = 5000, SkillRange = 2.2, SkillMult = 2.5 },
-        new() { Name = "Hunter", SkillName = "سهم نافذ",  Range = 5.5, AttackCdMs = 1000, DmgMin = 6, DmgMax = 9,  SkillCdMs = 4000, SkillRange = 7.0, SkillMult = 2.0 },
-        new() { Name = "Mystic", SkillName = "جمرة",      Range = 4.5, AttackCdMs = 1100, DmgMin = 7, DmgMax = 11, SkillCdMs = 4500, SkillRange = 6.0, SkillMult = 2.2 },
+        new() { Name = "Blade",  SkillName = "ضربة قوية", MaxHp = 150, MoveCdMs = 190, Range = 1.8, AttackCdMs = 900,  DmgMin = 10, DmgMax = 16, SkillCdMs = 5000, SkillRange = 2.2, SkillMult = 2.5 },
+        new() { Name = "Hunter", SkillName = "سهم نافذ",  MaxHp = 100, MoveCdMs = 135, Range = 5.5, AttackCdMs = 800,  DmgMin = 6,  DmgMax = 9,  SkillCdMs = 4000, SkillRange = 7.0, SkillMult = 2.0 },
+        new() { Name = "Mystic", SkillName = "جمرة",      MaxHp = 85,  MoveCdMs = 170, Range = 4.5, AttackCdMs = 1100, DmgMin = 7,  DmgMax = 11, SkillCdMs = 4500, SkillRange = 6.0, SkillMult = 2.2, SkillHeal = true },
     };
 
     public static readonly string[] Names = { "Blade", "Hunter", "Mystic" };

@@ -25,19 +25,39 @@ web client. Everything here — code, map, names, monsters, items — is origina
 ## What's in this slice
 
 - Account register / login (salted-hash passwords, JSON file storage)
-- Character creation: name + class (Blade, Hunter, Mystic); one character per account
+- Character creation: name + class; one character per account
+- Three classes with real, felt differences (see the table below)
 - One starting map, "Oasis of Rimal" (60x40 tiles, desert, pond, palms, rocks)
-- Real-time movement with server-side validation (walkability, step cooldown)
-- Combat: attack a wandering "Sand Pup", damage numbers, XP and level-ups
+- Real-time movement with server-side validation (walkability, per-class speed)
+- Combat: attacks + a class skill, mobs fight back and chase, player death and respawn
+- Inventory: mobs drop pelts and healing herbs; coins on every kill; saved between sessions
+- Pixel-art graphics and music/SFX from the Ninja Adventure Asset Pack (CC0, see CREDITS.md)
+- Touch controls for phones (virtual joystick + buttons) alongside keyboard/mouse
 - Multiplayer: everyone on the server sees each other move and fight; simple chat
 - The client is served by the server itself — one process, nothing else to install
 
+## الكلاسات (Classes)
+
+الفرق بين الكلاسات محسوس في اللعب: صحة، سرعة حركة، مدى، ضرر، ومهارة مختلفة تماماً.
+
+| | بليد Blade | هانتر Hunter | ميستيك Mystic |
+|---|---|---|---|
+| الصحة (مستوى ١) | 150 ❤ | 100 ❤ | 85 ❤ |
+| سرعة الحركة | بطيء (190ms/خطوة) | الأسرع (135ms/خطوة) | متوسط (170ms/خطوة) |
+| مدى الضربة | قريب جداً (1.8) | بعيد جداً (5.5) | متوسط (4.5) |
+| ضرر الضربة | 10–16 | 6–9 | 7–11 |
+| سرعة الضرب | كل 0.9 ث | كل 0.8 ث (الأسرع) | كل 1.1 ث |
+| المهارة | ضربة قوية: ضرر ×2.5 من قريب | سهم نافذ: ضرر ×2.0 من مدى 7 | جمرة: ضرر ×2.2 **ويعالج نفسه بمقدار الضرر** |
+| أسلوب اللعب | تانك قريب يتحمل ويضرب بقوة | رامي سريع يضرب من بعيد ويجري | ساحر هجومي بيعالج نفسه أثناء القتال |
+
+كل كلاس يكسب +20 نقطة صحة مع كل مستوى. الأرقام دي محسوبة على السيرفر (مش على
+جهاز اللاعب)، فمستحيل حد يغشّها من الكلاينت.
+
 ## What is deliberately missing (next steps)
 
-- Skills / abilities per class (classes differ only in color for now)
-- Mobs do not fight back; no player death
-- Inventory, items, quests, NPCs, more maps
-- Sprite art: everything is flat colors from `client-web/assets/theme.json`
+- Quests, NPCs, more maps and mob kinds
+- Parties, trading, PvP
+- More item types and equipment
 
 ## Architecture
 
@@ -47,7 +67,8 @@ server/            C# .NET 8, no external packages
   Game/            world tick loop, map, movement/combat rules
   Data/            JSON-file accounts (salted SHA-256 passwords)
 client-web/        the 2D client (canvas + WebSocket), no build step
-  assets/theme.json  ALL visuals: tile/entity colors and future sprite paths
+  assets/theme.json  ALL visuals: tileset coordinates, sprite sheets, audio paths
+  assets/na/         Ninja Adventure Asset Pack (Pixel-boy, CC0 — see CREDITS.md)
 tools/smoke/       end-to-end test client (registers, plays, fights, chats)
 ```
 
@@ -56,8 +77,9 @@ intents (`move`, `attack`), the server validates and broadcasts snapshots.
 
 ## Swapping the art later
 
-Every visual comes from `client-web/assets/theme.json`. Change colors there, or
-drop PNG sprites into `client-web/assets/` and reference them — no game code
+Every visual and sound comes from `client-web/assets/theme.json`: which sprite
+sheet, which tile coordinates, which audio file. Replace the files or edit the
+JSON and the whole look changes — no game code changes needed.
 changes needed. The map is generated in `server/Game/GameMap.cs` and is also
 independent of rendering.
 

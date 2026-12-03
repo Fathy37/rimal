@@ -200,8 +200,8 @@ public sealed class WsSession
             Y = map.Height / 2,
             Level = level,
             Xp = xp,
-            MaxHp = 100 + (level - 1) * 20,
-            Hp = 100 + (level - 1) * 20,
+            MaxHp = CharClasses.Of(clsEnum).MaxHp + (level - 1) * 20,
+            Hp = CharClasses.Of(clsEnum).MaxHp + (level - 1) * 20,
         };
     }
 

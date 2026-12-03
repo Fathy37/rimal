@@ -113,7 +113,7 @@ public sealed class World
                     int dx = Clamp(msg.GetProperty("dx").GetInt32());
                     int dy = Clamp(msg.GetProperty("dy").GetInt32());
                     if ((dx == 0) == (dy == 0)) return;
-                    if (now - p.LastMoveMs < MoveCooldownMs) return;
+                    if (now - p.LastMoveMs < cp.MoveCdMs) return;
                     int nx = p.X + dx, ny = p.Y + dy;
                     if (!_map.Walkable(nx, ny)) return;
                     p.LastMoveMs = now;
@@ -142,6 +142,15 @@ public sealed class World
                     p.LastSkillMs = now;
                     int dmg = (int)((_rng.Next(cp.DmgMin, cp.DmgMax + 1) + p.Level * 2) * cp.SkillMult);
                     HitMob(session, target, dmg, "skill");
+                    if (cp.SkillHeal && !p.Dead)
+                    {
+                        int healed = Math.Min(p.MaxHp - p.Hp, dmg);
+                        if (healed > 0)
+                        {
+                            p.Hp += healed;
+                            Broadcast(new { t = "ev", k = "heal", n = p.Name, amt = healed, hp = p.Hp });
+                        }
+                    }
                     break;
                 }
             case "use":

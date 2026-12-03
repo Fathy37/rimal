@@ -18,7 +18,7 @@ void Check(bool ok, string name)
     if (ok) passed++; else failed++;
 }
 
-using var ws = new ClientWebSocket();
+var ws = new ClientWebSocket(); // reassigned when the Mystic section reconnects
 await ws.ConnectAsync(new Uri(url), CancellationToken.None);
 Check(ws.State == WebSocketState.Open, "connect");
 
@@ -175,6 +175,7 @@ var snap = await NextSnap();
 var me = Me(snap, you);
 int x0 = me.GetProperty("x").GetInt32(), y0 = me.GetProperty("y").GetInt32();
 Check(true, $"entered + snapshot (spawn {x0},{y0})");
+Check(me.GetProperty("mhp").GetInt32() == 150, "class stats: Blade starts with 150 hp");
 
 // 4. movement
 await Send(new { t = "move", dx = 1, dy = 0 });
@@ -322,6 +323,33 @@ Check(center, "respawn at map center with full hp");
 await Send(new { t = "chat", msg = "hello rimal" });
 var chat = await WaitFor("chat");
 Check(chat.RootElement.GetProperty("msg").GetString() == "hello rimal", "chat broadcast");
+
+// 13. Mystic class: low hp pool, skill heals the caster for damage dealt
+await readCts.CancelAsync();
+try { await reader; } catch { }
+ws = new ClientWebSocket();
+await ws.ConnectAsync(new Uri(url), CancellationToken.None);
+readCts = new CancellationTokenSource();
+reader = ReadLoop();
+user = "smoke" + Random.Shared.Next(10000, 99999);
+await Send(new { t = "register", user, pass });
+await WaitFor("ok");
+await Send(new { t = "login", user, pass });
+await WaitFor("ok");
+await Send(new { t = "create_char", name = "Sage" + Random.Shared.Next(100, 999), cls = "Mystic" });
+m = await WaitFor("ok");
+Check(m.RootElement.GetProperty("what").GetString() == "create_char", "create Mystic character");
+m = await WaitFor("entered");
+you = m.RootElement.GetProperty("you").GetInt32();
+await WaitFor("map");
+snap = await NextSnap();
+me = Me(snap, you);
+Check(me.GetProperty("mhp").GetInt32() == 85, "class stats: Mystic starts with 85 hp");
+await Send(new { t = "hurtme", dmg = 60 });
+await Task.Delay(300);
+var healEv = WaitEv("heal", 20000);
+for (int i = 0; i < 12 && !healEv.IsCompleted; i++) { await FightOnce("skill"); await Task.Delay(500); }
+Check(healEv.IsCompleted && healEv.Result != null && healEv.Result.RootElement.GetProperty("amt").GetInt32() > 0, "Mystic skill heals caster (heal event)");
 
 readCts.Cancel();
 Console.WriteLine($"--- {passed} passed, {failed} failed ---");

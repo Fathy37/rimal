@@ -156,6 +156,10 @@ function onMsg(m) {
           floats.push({ x: me.x, y: me.y, txt: '-' + m.dmg, color: '#e74c3c', until: performance.now() + 700 });
         }
         log(`${m.n} اتضرب (${m.dmg})`, 'sys');
+      } else if (m.k === 'heal') {
+        if (me && m.n === myName) {
+          floats.push({ x: me.x, y: me.y, txt: '+' + m.amt, color: '#2ecc71', until: performance.now() + 800 });
+        }
       } else if (m.k === 'mob_down') {
         sfx('mob_down');
         log(`${m.by} قضى على جرو الرمل (+${m.xp} خبرة، +${m.coins} كوينز)`, 'sys');
@@ -303,7 +307,7 @@ setInterval(() => {
     const d = DIRS[code];
     if (d) { send({ t: 'move', dx: d[0], dy: d[1] }); break; }
   }
-}, 170);
+}, 140);
 
 // ---------- input: actions ----------
 
@@ -383,7 +387,7 @@ joy.addEventListener('pointerdown', e => {
   if (!joyTimer) joyTimer = setInterval(() => {
     if (joyDir && !$('game').classList.contains('hidden'))
       send({ t: 'move', dx: joyDir[0], dy: joyDir[1] });
-  }, 170);
+  }, 140);
 });
 joy.addEventListener('pointermove', e => {
   if (!joyActive || e.pointerId !== joyPointerId) return;
