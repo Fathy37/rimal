@@ -90,8 +90,27 @@ function init() {
 
   // الموديلات بتوصل بعد أول فريم، والعالم بيتبني تاني لما تجهز
   Promise.all([
-    // النخل بيستخدم الرسم المرسوم (billboard) لأنه أقرب للواقع من موديل low-poly
-    Promise.resolve(),
+    // نخل Quaternius CC0 (موديل 3D حقيقي بتكستشر) + بدائل مرسومة لو التحميل فشل
+    loadGLB('assets/models/palm_a.glb').then(g => {
+      palmProto = g.scene;
+      tintModel(palmProto, m => { m.side = THREE.DoubleSide; m.roughness = 0.95; m.metalness = 0; });
+    }),
+    loadGLB('assets/models/palm_b.glb').then(g => {
+      palmBProto = g.scene;
+      tintModel(palmBProto, m => { m.side = THREE.DoubleSide; m.roughness = 0.95; m.metalness = 0; });
+    }),
+    loadGLB('assets/models/grass_tuft.glb').then(g => {
+      grassProto = g.scene;
+      tintModel(grassProto, m => { m.side = THREE.DoubleSide; m.roughness = 1; m.metalness = 0; });
+    }),
+    loadGLB('assets/models/scrub.glb').then(g => {
+      scrubProto = g.scene;
+      tintModel(scrubProto, m => { m.side = THREE.DoubleSide; m.roughness = 1; m.metalness = 0; });
+    }),
+    loadGLB('assets/models/bones.glb').then(g => {
+      boneProto = g.scene;
+      tintModel(boneProto, m => { m.roughness = 0.9; m.metalness = 0; });
+    }),
     loadGLB('assets/models/rock.glb').then(g => {
       rockProto = g.scene;
       tintModel(rockProto, m => { m.color = new THREE.Color(0xb89670); m.roughness = 0.98; m.metalness = 0; });
@@ -294,7 +313,8 @@ function buildTerrain() {
 // ---- موديلات 3D حقيقية (glTF/GLB، CC0) -------------------------------------
 
 const gltfLoader = new GLTFLoader();
-let palmProto = null, rockProto = null, boulderProto = null, treeProto = null, skullProto = null;
+let palmProto = null, palmBProto = null, rockProto = null, boulderProto = null, treeProto = null, skullProto = null;
+let grassProto = null, scrubProto = null, boneProto = null;
 let hero = null;                       // {root, mixer, clips, yaw, action}
 
 function tintModel(root, fn) {
@@ -327,7 +347,7 @@ function instance(proto, target, rotY, byWidth) {
     if (o.isMesh) {
       o.castShadow = true;
       o.receiveShadow = false;
-      if (o.material) o.material.side = THREE.FrontSide;
+      if (o.material) o.material.side = o.material.side || THREE.FrontSide;
     }
   });
   return g;
@@ -386,10 +406,16 @@ function buildProps() {
   };
 
   const addPalm = (x, z, h) => {
-    // تفاوت بسيط في الدرجة عشان المجموعة متبقاش كلها بنفس اللون
-    const tint = 0.90 + r() * 0.18;
-    const b = billboard(BILL.palm, h, tint);
-    b.position.set(x, terrainH(x, z) - 0.06, z);
+    const proto = (palmProto && palmBProto) ? (r() < 0.5 ? palmProto : palmBProto) : (palmProto || palmBProto);
+    if (proto) {
+      const p = instance(proto, h, r() * Math.PI * 2);
+      p.position.set(x, terrainH(x, z) - 0.08, z);
+      p.userData.prop = true;
+      scene.add(p);
+    } else {
+      const tint = 0.90 + r() * 0.18;
+      billboard(BILL.palm, h, tint).position.set(x, terrainH(x, z) - 0.06, z);
+    }
     props.push({ x, z, r: 0.5 });
   };
 
@@ -463,6 +489,26 @@ function buildProps() {
     addTree(x, z, 2.8 + r() * 1.6);
   }
 
+  // نباتات صحراوية (CC0): حشيش ناشف وشجيرات صغيرة
+  const addProp = (proto, x, z, size, rad) => {
+    if (!proto) return;
+    const m = instance(proto, size, r() * Math.PI * 2);
+    m.position.set(x, terrainH(x, z) - 0.03, z);
+    m.userData.prop = true;
+    scene.add(m);
+    props.push({ x, z, r: rad });
+  };
+  for (let i = 0; i < 34; i++) {
+    const x = 4 + r() * (SIZE - 8), z = 4 + r() * (SIZE - 8);
+    if (!free(x, z, 0.6)) continue;
+    addProp(grassProto, x, z, 0.45 + r() * 0.45, 0.35);
+  }
+  for (let i = 0; i < 18; i++) {
+    const x = 4 + r() * (SIZE - 8), z = 4 + r() * (SIZE - 8);
+    if (!free(x, z, 0.9)) continue;
+    addProp(scrubProto, x, z, 0.5 + r() * 0.4, 0.45);
+  }
+
   // مدخل المقبرة: حلقة صخور كبيرة + الباب
   const tx = SIZE - 16, tz = 15;
   for (let i = 0; i < 7; i++) {
@@ -472,6 +518,12 @@ function buildProps() {
   }
   billboard(BILL.tomb, 4.2).position.set(tx, terrainH(tx, tz) - 0.1, tz);
   props.push({ x: tx, z: tz, r: 1.1 });
+
+  // عظام مبيضة حوالين المقبرة
+  for (let i = 0; i < 4; i++) {
+    const a = r() * Math.PI * 2, d = 2.5 + r() * 6;
+    addProp(boneProto, tx + Math.cos(a) * d, tz + Math.sin(a) * d, 0.5 + r() * 0.25, 0.6);
+  }
 
   // جماجم حوالين المقبرة وحوالين الصخور
   for (let i = 0; i < 12; i++) {

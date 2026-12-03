@@ -43,3 +43,19 @@ The standalone 3D prototype (`rimal3d.html`) uses these third-party CC0 assets:
 
 Three.js r160 (`client-web/vendor/three.module.js`, `GLTFLoader.js`,
 `BufferGeometryUtils.js`) is **MIT** licensed, © three.js authors.
+
+## Round 2 assets (from Muse, Dec 2026)
+
+- **Palm Tree** (2 variants) — Quaternius, via poly.pizza
+  (https://poly.pizza/m/A6cKJYFsIb and https://poly.pizza/m/DsrrAYmucG),
+  **CC0 1.0**. `assets/models/palm_a.glb`, `palm_b.glb` (3.1k / 3.2k tris,
+  shared 1024² atlas `Atlas_Pirate.png`).
+- **Tall Grass Tuft Cluster**, **Scrub Clump**, **Bleached Bone Set** —
+  delivered by Muse from 3dassets.dev, each page stating
+  "Licence: CC0 1.0 Universal". **Caveat: 3dassets.dev is an asset
+  aggregator, not the original author**; the original author is not named on
+  those pages. Treat as CC0 per the source page, but prefer a Quaternius or
+  Kenney equivalent before any public release if provenance matters.
+  `assets/models/grass_tuft.glb`, `scrub.glb`, `bones.glb`.
+- **fx.js** — combat/skill VFX module written for this project (Muse),
+  **MIT**, in `client-web/fx.js`. Not wired into the game yet.
