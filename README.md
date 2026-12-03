@@ -119,3 +119,11 @@ MIT (see LICENSE). The game, its code and its content are original work.
 | بورتريهات الشخصيات | صور الكلاسات في اختيار الشخصية والشنطة | مولّدة خصيصاً للمشروع (أصلية) |
 
 السيرفر والكلاينت بدون أي مكتبات خارجية: .NET 8 فقط، وكلاينت JS خالص من غير build step.
+
+## Persistence / التخزين الدائم
+
+Accounts, characters, inventory and arena points are stored in a free-tier Neon Postgres
+database (1 GB storage, scales to zero when idle, no card required) through Neon's
+SQL-over-HTTPS endpoint — no new libraries, just .NET's built-in HttpClient.
+Set env var `RIMAL_DBURL` to the Neon connection string; without it the server falls
+back to a local JSON file (accounts.json) as before.

@@ -45,26 +45,75 @@ public sealed class SaveStore
     private readonly string _path;
     private readonly object _gate = new();
     private readonly Db _db;
+    private readonly string? _neonUrl;
+    private readonly string? _neonConn;
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
 
     public SaveStore(string path)
     {
         _path = path;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        if (File.Exists(path))
+        string? conn = Environment.GetEnvironmentVariable("RIMAL_DBURL");
+        if (!string.IsNullOrWhiteSpace(conn))
         {
             try
             {
-                _db = JsonSerializer.Deserialize<Db>(File.ReadAllText(path)) ?? new Db();
+                string host = conn.Split('@')[1].Split('/')[0];
+                _neonUrl = "https://" + host + "/sql";
+                _neonConn = conn;
+                NeonQuery("create table if not exists kvstore (k text primary key, v text)");
+                Console.WriteLine("[save] Neon persistence enabled.");
+            }
+            catch (Exception e)
+            {
+                Console.WriteLine("[save] Neon unavailable, using file only: " + e.Message);
+                _neonUrl = null; _neonConn = null;
+            }
+        }
+        _db = Load();
+    }
+
+    private Db Load()
+    {
+        if (_neonUrl != null)
+        {
+            try
+            {
+                string json = NeonQuery("select v from kvstore where k = 'db'");
+                using var doc = JsonDocument.Parse(json);
+                var rows = doc.RootElement.GetProperty("rows");
+                if (rows.GetArrayLength() > 0)
+                    return JsonSerializer.Deserialize<Db>(rows[0].GetProperty("v").GetString()!) ?? new Db();
+                return new Db();
+            }
+            catch (Exception e)
+            {
+                Console.WriteLine("[save] Neon load failed, using file: " + e.Message);
+            }
+        }
+        if (File.Exists(_path))
+        {
+            try
+            {
+                return JsonSerializer.Deserialize<Db>(File.ReadAllText(_path)) ?? new Db();
             }
             catch
             {
-                _db = new Db();
+                return new Db();
             }
         }
-        else
-        {
-            _db = new Db();
-        }
+        return new Db();
+    }
+
+    private string NeonQuery(string query, params object[] prms)
+    {
+        string body = JsonSerializer.Serialize(new { query, @params = prms });
+        using var req = new HttpRequestMessage(HttpMethod.Post, _neonUrl);
+        req.Headers.TryAddWithoutValidation("Neon-Connection-String", _neonConn);
+        req.Content = new StringContent(body, Encoding.UTF8, "application/json");
+        using var resp = Http.Send(req);
+        resp.EnsureSuccessStatusCode();
+        return resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
     }
 
     private static string Hash(string salt, string password)
@@ -185,6 +234,19 @@ public sealed class SaveStore
 
     private void Save()
     {
+        string payload = JsonSerializer.Serialize(_db);
+        if (_neonUrl != null)
+        {
+            try
+            {
+                NeonQuery("insert into kvstore (k, v) values ('db', $1) on conflict (k) do update set v = excluded.v", payload);
+                return;
+            }
+            catch (Exception e)
+            {
+                Console.WriteLine("[save] Neon write failed, writing file: " + e.Message);
+            }
+        }
         string tmp = _path + ".tmp";
         File.WriteAllText(tmp, JsonSerializer.Serialize(_db, new JsonSerializerOptions { WriteIndented = true }));
         File.Move(tmp, _path, overwrite: true);
