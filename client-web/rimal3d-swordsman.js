@@ -470,7 +470,8 @@ function buildSword() {
   for (let i = N; i >= 0; i--) { const t = i / N; sh.lineTo(cx(t) + wd(t) * 0.65, t * L * (i === N ? 0.985 : 1)); }
   const bg = new THREE.ExtrudeGeometry(sh, { depth: 0.008, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.005, bevelSegments: 2 });
   bg.translate(0, 0, -0.004);
-  const bm = METAL(0xdfe6ec, 0.18, 1); swordMats.push(bm);
+  const bm = METAL(0xdfe6ec, 0.22, 1); swordMats.push(bm);
+  { const bt = canvasTex(256, 64, (x, w, h) => { x.fillStyle = '#e8e8e8'; x.fillRect(0, 0, w, h); for (let k = 0; k < 500; k++) { const v = 170 + Math.random() * 85; x.fillStyle = `rgba(${v},${v},${v},0.5)`; x.fillRect(Math.random() * w, Math.random() * h, 10 + Math.random() * 60, 1); } x.fillStyle = 'rgba(80,90,110,0.35)'; x.fillRect(0, h * 0.42, w, h * 0.16); }); bt.wrapS = bt.wrapT = THREE.RepeatWrapping; bt.repeat.set(1 / 0.9, 1 / 0.12); bm.map = bt; bm.roughnessMap = bt; }
   const bl = new THREE.Mesh(bg, bm); bl.position.y = 0.1; g.add(bl);
   // رونات مضيئة على النصل
   const runeM = new THREE.MeshBasicMaterial({ color: 0x9fd8ff, transparent: true, opacity: 0.0 }); swordMats.push(runeM); g.userData.rune = runeM;
