@@ -154,13 +154,26 @@ function buildTerrain() {
   }
   geo.computeVertexNormals();
 
+  // تلوين بالارتفاع: قمم الكثبان أفتح والوديان أغمق، بيدي إحساس العمق
+  let lo = 1e9, hi = -1e9;
+  for (let i = 0; i < pos.count; i++) { const y = pos.getY(i); if (y < lo) lo = y; if (y > hi) hi = y; }
+  const col = new Float32Array(pos.count * 3);
+  const cTrough = new THREE.Color(0xc98a4d), cCrest = new THREE.Color(0xfff0d2);
+  const tmp = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const t = Math.pow((pos.getY(i) - lo) / Math.max(0.001, hi - lo), 0.85);
+    tmp.copy(cTrough).lerp(cCrest, t);
+    col[i * 3] = tmp.r; col[i * 3 + 1] = tmp.g; col[i * 3 + 2] = tmp.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+
   const tex = new THREE.TextureLoader().load('assets/art/tile_sand.webp');
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(span / 5, span / 5);
   tex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
 
-  ground = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: tex, color: 0xffd9a6 }));
+  ground = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: tex, vertexColors: true }));
   ground.position.set(HALF, 0, HALF);
   scene.add(ground);
 }
