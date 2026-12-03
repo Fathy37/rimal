@@ -3,3 +3,5 @@ obj/
 data/
 *.user
 .vs/
+data/
+server/data/
