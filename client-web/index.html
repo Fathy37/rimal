@@ -22,14 +22,37 @@
 </div>
 
 <div id="create" class="panel hidden">
-  <h1>شخصية جديدة</h1>
+  <h1>اختر شخصيتك</h1>
+  <p class="sub">كل طريق له أسلوبه في القتال — اختار اللي يناسبك</p>
   <input id="char-name" placeholder="اسم الشخصية (عربي أو إنجليزي، ٣-١٦ حرف)">
   <div class="classes">
-    <button class="cls" data-cls="Blade"><img src="assets/portraits/sayyaf.jpg" alt="السيّاف"><b>السيّاف</b><small>قريب وضربه قوي</small><small class="st">صحة 150 • ضرر <span dir="ltr">10-16</span> • مدى قريب</small></button>
-    <button class="cls" data-cls="Hunter"><img src="assets/portraits/rami.jpg" alt="الرامي"><b>الرامي</b><small>بعيد وسريع</small><small class="st">صحة 110 • ضرر <span dir="ltr">6-9</span> • مدى بعيد</small></button>
-    <button class="cls" data-cls="Mystic"><img src="assets/portraits/arif.jpg" alt="العارف"><b>العارف</b><small>سحر وعلاج</small><small class="st">صحة 85 • ضرر <span dir="ltr">7-11</span> • بيعالج نفسه</small></button>
+    <button class="cls" data-cls="Blade">
+      <span class="pic"><img src="assets/portraits/sayyaf.jpg" alt="السيّاف"></span>
+      <span class="info">
+        <b>السيّاف</b>
+        <small class="role">قريب وضربه قوي</small>
+        <span class="chips"><em>صحة 150</em><em>ضرر <span dir="ltr">10-16</span></em><em>مدى قريب</em></span>
+      </span>
+    </button>
+    <button class="cls" data-cls="Hunter">
+      <span class="pic"><img src="assets/portraits/rami.jpg" alt="الرامي"></span>
+      <span class="info">
+        <b>الرامي</b>
+        <small class="role">بعيد وسريع</small>
+        <span class="chips"><em>صحة 110</em><em>ضرر <span dir="ltr">6-9</span></em><em>مدى بعيد</em></span>
+      </span>
+    </button>
+    <button class="cls" data-cls="Mystic">
+      <span class="pic"><img src="assets/portraits/arif.jpg" alt="العارف"></span>
+      <span class="info">
+        <b>العارف</b>
+        <small class="role">سحر وعلاج</small>
+        <span class="chips"><em>صحة 85</em><em>ضرر <span dir="ltr">7-11</span></em><em>بيعالج نفسه</em></span>
+      </span>
+    </button>
   </div>
   <p id="create-msg" class="msg"></p>
+  <p class="hint">دوس على الشخصية وهي هتنزل اللعبة</p>
 </div>
 
 <div id="game" class="hidden">
