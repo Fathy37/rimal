@@ -90,14 +90,8 @@ function init() {
 
   // الموديلات بتوصل بعد أول فريم، والعالم بيتبني تاني لما تجهز
   Promise.all([
-    loadGLB('assets/models/palm.glb').then(g => {
-      palmProto = g.scene;
-      tintModel(palmProto, m => {
-        if (/leaf/i.test(m.name)) m.color = new THREE.Color(0x74853f);
-        else m.color = new THREE.Color(0xa3835a);
-        m.roughness = 0.95; m.metalness = 0;
-      });
-    }),
+    // النخل بيستخدم الرسم المرسوم (billboard) لأنه أقرب للواقع من موديل low-poly
+    Promise.resolve(),
     loadGLB('assets/models/rock.glb').then(g => {
       rockProto = g.scene;
       tintModel(rockProto, m => { m.color = new THREE.Color(0xb89670); m.roughness = 0.98; m.metalness = 0; });
@@ -353,7 +347,7 @@ const billMatCache = new Map();
 const unitPlane = new THREE.PlaneGeometry(1, 1);
 unitPlane.translate(0, 0.5, 0);          // القاعدة على الأرض، الحجم من الـ scale
 
-function billboard(url, h) {
+function billboard(url, h, tint) {
   let t = billTexCache.get(url);
   if (!t) {
     t = new THREE.TextureLoader().load(url);
@@ -366,6 +360,10 @@ function billboard(url, h) {
       map: t, transparent: true, alphaTest: 0.22, side: THREE.DoubleSide,
     });
     billMatCache.set(url, mat);
+  }
+  if (tint && tint !== 1) {
+    mat = mat.clone();
+    mat.color = new THREE.Color(tint, tint, tint * 0.98);
   }
   const m = new THREE.Mesh(unitPlane, mat);
   m.scale.set(h, h, 1);
@@ -388,15 +386,10 @@ function buildProps() {
   };
 
   const addPalm = (x, z, h) => {
-    const rot = r() * Math.PI * 2;
-    if (palmProto) {
-      const p = instance(palmProto, h, rot);
-      p.position.set(x, terrainH(x, z) - 0.1, z);
-      p.userData.prop = true;
-      scene.add(p);
-    } else {
-      billboard(BILL.palm, h).position.set(x, terrainH(x, z), z);
-    }
+    // تفاوت بسيط في الدرجة عشان المجموعة متبقاش كلها بنفس اللون
+    const tint = 0.90 + r() * 0.18;
+    const b = billboard(BILL.palm, h, tint);
+    b.position.set(x, terrainH(x, z) - 0.06, z);
     props.push({ x, z, r: 0.5 });
   };
 
@@ -438,7 +431,7 @@ function buildProps() {
       const d = 1.4 + r() * 4.2;
       const x = ox + Math.cos(a) * d, z = oz + Math.sin(a) * d;
       if (!free(x, z, 1.1)) continue;
-      addPalm(x, z, 5.0 + r() * 3.0);
+      addPalm(x, z, 5.4 + r() * 3.8);
     }
     // صخور صغيرة على حدود الواحة
     for (let i = 0; i < 3; i++) {
@@ -453,7 +446,7 @@ function buildProps() {
   for (let i = 0; i < 7; i++) {
     const x = 6 + r() * (SIZE - 12), z = 6 + r() * (SIZE - 12);
     if (!free(x, z, 1.6)) continue;
-    addPalm(x, z, 4.6 + r() * 2.6);
+    addPalm(x, z, 4.8 + r() * 3.2);
   }
 
   // صخور مبعترة، أحجام متفاوتة
