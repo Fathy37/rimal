@@ -129,6 +129,7 @@ function onMsg(m) {
       break;
     case 'map':
       map = m;
+      ground = null;
       break;
     case 'snap':
       notePositions(m.ps, m.ms);
@@ -527,11 +528,11 @@ function resize() {
   cv.width = cols * t;
   cv.height = rows * t;
   ctx.imageSmoothingEnabled = false;
-  gradeG = gradeM = gradeV = null; // rebuild grade gradients for the new size
+  gradeG = gradeM = gradeV = gradeS = null; // rebuild grade gradients for the new size
 }
 
 // warm desert grade + vignette gradients, cached per canvas size
-let gradeG = null, gradeM = null, gradeV = null;
+let gradeG = null, gradeM = null, gradeV = null, gradeS = null;
 function buildGrade() {
   const w = cv.width, h = cv.height;
   gradeG = ctx.createLinearGradient(0, 0, 0, h);
@@ -539,17 +540,20 @@ function buildGrade() {
   gradeG.addColorStop(0.6, 'rgba(120,60,10,0.10)');
   gradeG.addColorStop(1, 'rgba(58,26,4,0.22)');
   gradeM = ctx.createLinearGradient(0, 0, 0, h);
-  gradeM.addColorStop(0, '#fff6e6');
-  gradeM.addColorStop(1, '#e6c49c');
+  gradeM.addColorStop(0, '#fff3da');
+  gradeM.addColorStop(1, '#e2b787');
+  gradeS = ctx.createRadialGradient(w * 0.85, h * 0.06, 10, w * 0.85, h * 0.06, Math.max(w, h) * 0.7);
+  gradeS.addColorStop(0, 'rgba(255,218,152,0.30)');
+  gradeS.addColorStop(1, 'rgba(255,218,152,0)');
   gradeV = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.40, w / 2, h / 2, Math.max(w, h) * 0.72);
   gradeV.addColorStop(0, 'rgba(20,10,0,0)');
   gradeV.addColorStop(1, 'rgba(24,12,0,0.34)');
 }
 
 function drawShadow(sx, sy, rx, ry) {
-  ctx.fillStyle = 'rgba(46,24,6,.38)';
+  ctx.fillStyle = 'rgba(52,28,8,.34)';
   ctx.beginPath();
-  ctx.ellipse(sx, sy, rx, ry, 0, 0, Math.PI * 2);
+  ctx.ellipse(sx - rx * 0.45, sy + 1, rx, ry, -0.12, 0, Math.PI * 2);
   ctx.fill();
 }
 window.addEventListener('resize', resize);
@@ -602,6 +606,153 @@ function drawSpriteRegion(reg, gx, gy) {
     w * t, h * t);
 }
 
+// ---- procedural painterly desert (mock-up style; visuals only) ----
+let ground = null;
+let waterTiles = [];
+
+function hash2(x, y) { return ((x * 73856093) ^ (y * 19349663)) >>> 0; }
+
+function rr(g, x, y, w, h, r) {
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+
+function paintRock(g, px, py, t, h) {
+  g.fillStyle = 'rgba(60,32,8,0.26)';
+  g.beginPath();
+  g.ellipse(px + t * 0.30, py + t * 0.88, t * 0.58, t * 0.18, -0.35, 0, Math.PI * 2);
+  g.fill();
+  const grad = g.createLinearGradient(px + t, py, px, py + t);
+  grad.addColorStop(0, '#d3b78c');
+  grad.addColorStop(0.55, '#a8895c');
+  grad.addColorStop(1, '#6b522e');
+  g.fillStyle = grad;
+  rr(g, px + 3, py + 2, t - 6, t - 5, 5);
+  g.fill();
+  g.fillStyle = 'rgba(255,236,195,0.42)';
+  rr(g, px + 5, py + 3, t - 13, 6, 3);
+  g.fill();
+  g.strokeStyle = 'rgba(70,50,25,0.45)';
+  g.lineWidth = 1;
+  g.beginPath();
+  g.moveTo(px + 7 + h % 9, py + 9);
+  g.lineTo(px + 11 + h % 7, py + t - 8);
+  g.stroke();
+}
+
+function paintWater(g, px, py, t, h) {
+  const wg = g.createLinearGradient(px, py, px + t, py + t);
+  wg.addColorStop(0, '#74d2c4');
+  wg.addColorStop(1, '#35828e');
+  g.fillStyle = wg;
+  g.fillRect(px, py, t, t);
+  g.fillStyle = 'rgba(255,224,160,0.22)';
+  g.fillRect(px + (h % 18), py + 5 + (h % 9), 9, 2);
+  g.fillRect(px + (h % 11), py + 19 + (h % 5), 6, 1);
+}
+
+function buildGround() {
+  if (!map || !theme) return;
+  const t = theme.tileSize;
+  ground = document.createElement('canvas');
+  ground.width = map.w * t;
+  ground.height = map.h * t;
+  const g = ground.getContext('2d');
+  const lg = g.createLinearGradient(ground.width, 0, 0, ground.height);
+  lg.addColorStop(0, '#eec480');
+  lg.addColorStop(0.5, '#d9a45f');
+  lg.addColorStop(1, '#b87e40');
+  g.fillStyle = lg;
+  g.fillRect(0, 0, ground.width, ground.height);
+  for (let i = 0; i < 26; i++) {
+    const y0 = (i / 26) * ground.height + (hash2(i, 7) % 40);
+    g.strokeStyle = i % 2 ? 'rgba(255,226,172,0.10)' : 'rgba(118,68,24,0.10)';
+    g.lineWidth = 14 + (hash2(i, 3) % 18);
+    g.beginPath();
+    for (let x = 0; x <= ground.width; x += 24) {
+      const y = y0 + Math.sin(x / 180 + i * 1.7) * 26 + Math.sin(x / 61 + i) * 7;
+      if (x === 0) g.moveTo(x, y); else g.lineTo(x, y);
+    }
+    g.stroke();
+  }
+  waterTiles = [];
+  for (let y = 0; y < map.h; y++) {
+    for (let x = 0; x < map.w; x++) {
+      const ch = (map.rows[y] || '')[x] || '.';
+      const px = x * t, py = y * t;
+      const h = hash2(x, y);
+      if (ch === '~') { paintWater(g, px, py, t, h); waterTiles.push({ x, y }); continue; }
+      for (let i = 0; i < 3; i++) {
+        const sx = px + (h >> (i * 6)) % t, sy = py + (h >> (i * 6 + 3)) % t;
+        g.fillStyle = i % 2 ? 'rgba(255,232,182,0.20)' : 'rgba(110,65,25,0.16)';
+        g.fillRect(sx, sy, 2, 1);
+      }
+      if (h % 11 === 0) {
+        g.strokeStyle = 'rgba(120,72,28,0.13)';
+        g.lineWidth = 1.4;
+        g.beginPath();
+        g.arc(px + t / 2 + (h % 9) - 4, py + t / 2, 4 + h % 9, Math.PI * 1.05, Math.PI * 1.9);
+        g.stroke();
+      }
+      if (ch === 'R') paintRock(g, px, py, t, h);
+    }
+  }
+  // soft sandy shoreline around water
+  for (const w of waterTiles) {
+    const px = w.x * t, py = w.y * t;
+    const at = (x, y) => (map.rows[y] || '')[x] || '.';
+    g.fillStyle = 'rgba(222,176,110,0.55)';
+    if (at(w.x, w.y - 1) !== '~') { g.beginPath(); g.ellipse(px + t / 2, py + 1, t * 0.55, 3.5, 0, 0, Math.PI * 2); g.fill(); }
+    if (at(w.x, w.y + 1) !== '~') { g.beginPath(); g.ellipse(px + t / 2, py + t - 1, t * 0.55, 3.5, 0, 0, Math.PI * 2); g.fill(); }
+    if (at(w.x - 1, w.y) !== '~') { g.beginPath(); g.ellipse(px + 1, py + t / 2, 3.5, t * 0.55, 0, 0, Math.PI * 2); g.fill(); }
+    if (at(w.x + 1, w.y) !== '~') { g.beginPath(); g.ellipse(px + t - 1, py + t / 2, 3.5, t * 0.55, 0, 0, Math.PI * 2); g.fill(); }
+  }
+}
+
+function drawPalm(gx, gy) {
+  const t = theme.tileSize;
+  const cx = gx * t + t / 2, by = (gy + 1) * t;
+  const sway = Math.sin(performance.now() / 900 + gx) * 1.5;
+  ctx.strokeStyle = '#6b4526';
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(cx, by);
+  ctx.quadraticCurveTo(cx - 3, by - t * 0.7, cx + 2 + sway, by - t * 1.25);
+  ctx.stroke();
+  const tx = cx + 2 + sway, ty = by - t * 1.25;
+  for (let i = 0; i < 7; i++) {
+    const a = -Math.PI * 0.92 + i * (Math.PI / 3.1);
+    const len = t * (0.62 + (i % 3) * 0.1);
+    const ex = tx + Math.cos(a) * len, ey = ty + Math.sin(a) * len * 0.55 + t * 0.12;
+    ctx.strokeStyle = i % 2 ? '#66803a' : '#7d9a48';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(tx, ty);
+    ctx.quadraticCurveTo(tx + Math.cos(a) * len * 0.6, ty + Math.sin(a) * len * 0.28 - 4, ex, ey);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#8a5c2c';
+  ctx.beginPath(); ctx.arc(tx - 2, ty + 3, 2.4, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(tx + 3, ty + 4, 2.2, 0, Math.PI * 2); ctx.fill();
+}
+
+function drawWaterShimmer(ox, oy, cols, rows, t) {
+  const ph = performance.now() / 1000;
+  for (const w of waterTiles) {
+    const sx = (w.x - ox) * t, sy = (w.y - oy) * t;
+    if (sx < -t || sy < -t || sx > cv.width || sy > cv.height) continue;
+    const a = 0.10 + 0.10 * Math.sin(ph * 2 + (w.x * 3 + w.y * 5));
+    ctx.fillStyle = `rgba(255,226,160,${a.toFixed(3)})`;
+    ctx.fillRect(sx + ((ph * 14 + w.x * 7) % (t - 8)), sy + 8, 8, 2);
+  }
+}
+
 function draw() {
   requestAnimationFrame(draw);
   if (!map || !theme || $('game').classList.contains('hidden')) return;
@@ -613,20 +764,10 @@ function draw() {
   ctx.fillStyle = '#1a1207';
   ctx.fillRect(0, 0, cv.width, cv.height);
 
-  // ground layer
-  if (ts) {
-    const s = theme.src;
-    for (let y = 0; y < rows; y++) {
-      for (let x = 0; x < cols; x++) {
-        const wx = ox + x, wy = oy + y;
-        const ch = (map.rows[wy] || '')[wx] || '.';
-        // obstacles sit on sand: draw sand under them
-        const gch = (ch === 'T' || ch === 'R') ? '.' : ch;
-        const [c, r] = groundTile(gch, wx, wy);
-        ctx.drawImage(ts, c * s, r * s, s, s, x * t, y * t, t, t);
-      }
-    }
-  }
+  // ground layer (prerendered painterly desert)
+  if (!ground) buildGround();
+  if (ground) ctx.drawImage(ground, ox * t, oy * t, cv.width, cv.height, 0, 0, cv.width, cv.height);
+  drawWaterShimmer(ox, oy, cols, rows, t);
 
   // ground drops (bobbing icons)
   const bob = Math.sin(performance.now() / 300) * 2;
@@ -643,8 +784,7 @@ function draw() {
   for (let y = 0; y < rows; y++) {
     for (let x = 0; x < cols; x++) {
       const ch = (map.rows[oy + y] || '')[ox + x] || '.';
-      const spec = theme.tiles[ch];
-      if (spec && spec.sprite) drawables.push({ y: oy + y + 0.5, kind: 'tile', reg: spec.sprite, gx: x, gy: y });
+      if (ch === 'T') drawables.push({ y: oy + y + 0.5, kind: 'palm', gx: x, gy: y });
     }
   }
   for (const m of mobs) {
@@ -657,9 +797,9 @@ function draw() {
   drawables.sort((a, b) => a.y - b.y);
 
   for (const d of drawables) {
-    if (d.kind === 'tile') {
+    if (d.kind === 'palm') {
       drawShadow(d.gx * t + t / 2, (d.gy + 1) * t - 3, t * 0.55, t * 0.16);
-      drawSpriteRegion(d.reg, d.gx, d.gy);
+      drawPalm(d.gx, d.gy);
     } else if (d.kind === 'mob') {
       drawShadow((d.m.x - ox) * t + t / 2, (d.m.y - oy + 1) * t - 2, t * 0.34, t * 0.12);
       drawMob(d.m, ox, oy);
@@ -675,6 +815,7 @@ function draw() {
   ctx.globalCompositeOperation = 'multiply';
   ctx.fillStyle = gradeM; ctx.fillRect(0, 0, cv.width, cv.height);
   ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = gradeS; ctx.fillRect(0, 0, cv.width, cv.height);
   ctx.fillStyle = gradeV; ctx.fillRect(0, 0, cv.width, cv.height);
 
   const now = performance.now();
