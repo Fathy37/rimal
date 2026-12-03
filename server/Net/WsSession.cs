@@ -59,7 +59,7 @@ public sealed class WsSession
 
     public void NotifyProgress(int level, int xp, int xpNext, int coins)
     {
-        Send(new { t = "progress", lv = level, xp, next = xpNext, coins });
+        Send(new { t = "progress", lv = level, xp, next = xpNext, coins, ap = Player?.ArenaPoints ?? 0 });
     }
 
     public void SendInv()
@@ -119,7 +119,7 @@ public sealed class WsSession
         string type = tProp.GetString() ?? "";
 
         // Gameplay messages require an entered character; queue them to the world.
-        if (Player != null && type is "move" or "attack" or "skill" or "use" or "chat" or "hurtme" or "give")
+        if (Player != null && type is "move" or "attack" or "skill" or "use" or "chat" or "arena" or "hurtme" or "give")
         {
             _world.Enqueue(this, msg);
             return;
@@ -154,6 +154,7 @@ public sealed class WsSession
                     {
                         SpawnPlayer(chr.Value.name, chr.Value.cls, chr.Value.level, chr.Value.xp);
                         Player!.Coins = chr.Value.coins;
+                        Player!.ArenaPoints = chr.Value.ap;
                         foreach (var (id, qty) in chr.Value.inv)
                             Player.Inventory.Add(new Rimal.Server.Game.ItemStack { Id = id, Qty = qty });
                         Send(new { t = "ok", what = "login", hasChar = true });
@@ -207,14 +208,14 @@ public sealed class WsSession
 
     private void EnterWorld()
     {
-        Send(new { t = "entered", you = Player!.Id, name = Player.Name, lv = Player.Level, xp = Player.Xp, next = Player.XpForNextLevel });
+        Send(new { t = "entered", you = Player!.Id, name = Player.Name, lv = Player.Level, xp = Player.Xp, next = Player.XpForNextLevel, ap = Player!.ArenaPoints });
         _world.Enter(this);
     }
 
     private void PersistChar()
     {
         if (Account != null && Player != null)
-            _store.SaveChar(Account, Player.Level, Player.Xp, Player.Coins,
+            _store.SaveChar(Account, Player.Level, Player.Xp, Player.Coins, Player.ArenaPoints,
                 Player.Inventory.Select(s => (s.Id, s.Qty)).ToList());
     }
 

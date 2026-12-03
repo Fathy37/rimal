@@ -93,6 +93,8 @@ public sealed class Player
     public int MaxHp { get; set; } = 100;
     public int Hp { get; set; } = 100;
     public int Coins { get; set; } = 0;
+    public int ArenaPoints { get; set; } = 0;
+    public bool InArena { get; set; }
     public List<ItemStack> Inventory { get; } = new();
     public bool Dead { get; set; }
     public long RespawnAtMs { get; set; }

@@ -16,6 +16,7 @@ const SKILLS = {
 };
 const CLASS_AR = { Blade: 'السيّاف', Hunter: 'الرامي', Mystic: 'العارف' };
 const PORTRAITS = { Blade: 'assets/portraits/sayyaf.jpg', Hunter: 'assets/portraits/rami.jpg', Mystic: 'assets/portraits/arif.jpg' };
+let inArena = false, arenaQueued = false, myArenaPts = 0;
 const RANGES = { Blade: 1.8, Hunter: 5.5, Mystic: 4.5 }; // basic attack range, tiles (mirrors server)
 
 let ws = null;
@@ -137,6 +138,7 @@ function onMsg(m) {
     case 'progress':
       myLevel = m.lv; myXp = m.xp; myNext = m.next;
       if (m.coins != null) myCoins = m.coins;
+      if (m.ap != null) myArenaPts = m.ap;
       break;
     case 'inv':
       myCoins = m.coins;
@@ -185,6 +187,30 @@ function onMsg(m) {
       } else if (m.k === 'revive') {
         log(`${m.n} رجع للحياة`, 'sys');
         if (m.n === myName) $('death').classList.add('hidden');
+      } else if (m.k === 'pvp_hit' || m.k === 'pvp_skill') {
+        attackFlash[m.by] = performance.now() + 250;
+        sfx(m.k === 'pvp_skill' ? 'skill' : 'hit');
+        const t = players.find(x => x.n === m.n);
+        if (t) floats.push({ x: t.x, y: t.y, txt: '-' + m.dmg, color: m.k === 'pvp_skill' ? '#f1c40f' : '#ff8a80', until: performance.now() + 700 });
+      } else if (m.k === 'arena_wait') {
+        arenaQueued = true; syncArenaBtn();
+        log('في قائمة الأرينا… أول ما ينضم منافس الماتش يبدأ. دوّس أرينا تاني للانسحاب', 'sys');
+      } else if (m.k === 'arena_leave') {
+        arenaQueued = false; syncArenaBtn();
+        log('انسحبت من قائمة الأرينا', 'sys');
+      } else if (m.k === 'arena_start') {
+        arenaQueued = false;
+        inArena = (m.a === myName || m.b === myName);
+        syncArenaBtn();
+        log(`ماتش أرينا: ${m.a} ضد ${m.b} — اللي يوصل بخصمه للصفر يكسب ٣ نقاط`, 'sys');
+      } else if (m.k === 'arena_end') {
+        inArena = false; syncArenaBtn();
+        if (m.w === myName) { myArenaPts = m.pts; sfx('level_up'); }
+        log(m.l ? `${m.w} كسب ماتش الأرينا ضد ${m.l} (+٣ نقاط — رصيده ${m.pts})` : `${m.w} كسب بالانسحاب (+٣ نقاط — رصيده ${m.pts})`, 'sys');
+        updateHud();
+      } else if (m.k === 'arena_draw') {
+        inArena = false; syncArenaBtn();
+        log(`ماتش الأرينا خلص بالتعادل (${m.a} و ${m.b})`, 'sys');
       } else if (m.k === 'join') {
         log(`${m.n} دخل اللعبة`, 'sys');
       } else if (m.k === 'leave') {
@@ -234,6 +260,12 @@ function updateHud() {
   if (me) $('hud-hp').textContent = `❤ ${me.hp}/${me.mhp}`;
   $('hud-xp').textContent = `خبرة ${myXp}/${myNext}`;
   $('hud-coins').textContent = `🪙 ${myCoins}`;
+  $('hud-ap').textContent = myArenaPts > 0 ? `أرينا ${myArenaPts}` : '';
+}
+
+function syncArenaBtn() {
+  const b = $('btn-arena');
+  if (b) b.classList.toggle('on', arenaQueued || inArena);
 }
 
 function log(text, cls) {
@@ -303,6 +335,7 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyQ') { doSkill(); return; }
   if (e.code === 'KeyI') { toggleInv(); return; }
   if (e.code === 'KeyZ') { setAuto(!auto); return; }
+  if (e.code === 'KeyX') { send({ t: 'arena' }); return; }
   if (DIRS[e.code]) { setAuto(false); held.add(e.code); e.preventDefault(); }
 });
 
@@ -332,6 +365,19 @@ setInterval(() => {
   if (deadUntil > performance.now()) return;
   const me = players.find(p => p.id === you);
   if (!me || me.dead) return;
+  if (inArena) {
+    // arena auto: chase the opponent
+    const opp = players.find(p => p.id !== you && !p.dead);
+    if (!opp) return;
+    const rngA = (RANGES[myClass] || 1.8) + 0.25;
+    const dA = Math.hypot(opp.x - me.x, opp.y - me.y);
+    if (dA <= rngA) { send({ t: 'attack' }); return; }
+    const adx = opp.x - me.x, ady = opp.y - me.y;
+    if (Math.abs(adx) > Math.abs(ady)) send({ t: 'move', dx: Math.sign(adx), dy: 0 });
+    else if (ady !== 0) send({ t: 'move', dx: 0, dy: Math.sign(ady) });
+    else send({ t: 'move', dx: Math.sign(adx), dy: 0 });
+    return;
+  }
   const rng = (RANGES[myClass] || 1.8) + 0.25;
   let best = null, bd = 6.5; // auto aggro radius
   for (const m of mobs) {
@@ -399,6 +445,7 @@ cv.addEventListener('pointerdown', e => {
 
 $('btn-attack').addEventListener('pointerdown', e => { e.preventDefault(); doAttack(); });
 $('btn-auto').addEventListener('pointerdown', e => { e.preventDefault(); setAuto(!auto); });
+$('btn-arena').addEventListener('pointerdown', e => { e.preventDefault(); send({ t: 'arena' }); });
 $('btn-skill').addEventListener('pointerdown', e => { e.preventDefault(); doSkill(); });
 $('btn-inv').addEventListener('pointerdown', e => { e.preventDefault(); toggleInv(); });
 $('btn-chat').addEventListener('pointerdown', e => { e.preventDefault(); toggleChat(); });

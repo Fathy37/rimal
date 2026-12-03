@@ -120,3 +120,4 @@ body.touch #log { bottom: 170px; }
 #inv-name { color: #efe6d5; font-weight: bold; }
 #inv-class { color: #a99a7e; font-size: 13px; }
 #create { width: min(600px, 94vw) !important; }
+#btn-arena.on { background: rgba(232,182,76,.85) !important; color: #241c0c !important; }

@@ -20,6 +20,9 @@ public sealed class World
     public const int SnapshotMs = 250;
     public const int DropCoinsMin = 5;
     public const int DropCoinsMax = 15;
+    public const int ArenaMatchMs = 90000;   // draw if nobody falls within 90s
+    public const int ArenaWinPoints = 3;
+    private static readonly (int x, int y) ArenaA = (3, 34), ArenaB = (10, 34);
 
     /// <summary>Test-only hooks (hurtme/give), enabled with RIMAL_TEST=1. Never on in normal runs.</summary>
     public static readonly bool TestMode = Environment.GetEnvironmentVariable("RIMAL_TEST") == "1";
@@ -33,6 +36,8 @@ public sealed class World
     private long _lastSnapshotMs;
     private int _nextMobId = 1;
     private int _nextDropId = 1;
+    private readonly List<WsSession> _arenaQueue = new();
+    private (WsSession a, WsSession b, long endMs)? _match;
 
     public GameMap Map => _map;
 
@@ -65,6 +70,13 @@ public sealed class World
     public void Leave(WsSession session)
     {
         _entered.Remove(session);
+        _arenaQueue.Remove(session);
+        if (_match != null && (_match.Value.a == session || _match.Value.b == session))
+        {
+            var other = _match.Value.a == session ? _match.Value.b : _match.Value.a;
+            session.Player!.InArena = false;
+            EndMatch(other, null, _lastSnapshotMs); // the one who stayed wins
+        }
         if (session.Player != null)
         {
             foreach (var m in _mobs)
@@ -87,6 +99,7 @@ public sealed class World
             TickMobs(now);
             TickPlayers(now);
             TickDrops(now);
+            TickArena(now);
 
             if (now - _lastSnapshotMs >= SnapshotMs)
             {
@@ -126,22 +139,45 @@ public sealed class World
                 {
                     if (p.Dead) return;
                     if (now - p.LastAttackMs < cp.AttackCdMs) return;
+                    var opp = OpponentOf(session);
+                    if (opp != null)
+                    {
+                        var op = opp.Player!;
+                        if (Dist(p, op) > cp.Range) return;
+                        p.LastAttackMs = now;
+                        int dmg = _rng.Next(cp.DmgMin, cp.DmgMax + 1) + p.Level * 2;
+                        HitPlayer(session, opp, dmg, "pvp_hit", now);
+                        return;
+                    }
                     var target = NearestMob(p, cp.Range);
                     if (target == null) return;
                     p.LastAttackMs = now;
-                    int dmg = _rng.Next(cp.DmgMin, cp.DmgMax + 1) + p.Level * 2;
-                    HitMob(session, target, dmg, "hit");
+                    int dmg2 = _rng.Next(cp.DmgMin, cp.DmgMax + 1) + p.Level * 2;
+                    HitMob(session, target, dmg2, "hit");
                     break;
                 }
             case "skill":
                 {
                     if (p.Dead) return;
                     if (now - p.LastSkillMs < cp.SkillCdMs) return;
-                    var target = NearestMob(p, cp.SkillRange);
-                    if (target == null) return;
+                    var opp = OpponentOf(session);
+                    double range = cp.SkillRange;
+                    Mob? target = null;
+                    Player? op = null;
+                    if (opp != null)
+                    {
+                        op = opp.Player!;
+                        if (Dist(p, op) > range) return;
+                    }
+                    else
+                    {
+                        target = NearestMob(p, range);
+                        if (target == null) return;
+                    }
                     p.LastSkillMs = now;
                     int dmg = (int)((_rng.Next(cp.DmgMin, cp.DmgMax + 1) + p.Level * 2) * cp.SkillMult);
-                    HitMob(session, target, dmg, "skill");
+                    if (opp != null) HitPlayer(session, opp, dmg, "pvp_skill", now);
+                    else HitMob(session, target!, dmg, "skill");
                     if (cp.SkillHeal && !p.Dead)
                     {
                         int healed = Math.Min(p.MaxHp - p.Hp, dmg);
@@ -151,6 +187,21 @@ public sealed class World
                             Broadcast(new { t = "ev", k = "heal", n = p.Name, amt = healed, hp = p.Hp });
                         }
                     }
+                    break;
+                }
+            case "arena":
+                {
+                    if (p.Dead) return;
+                    if (_match != null && (_match.Value.a == session || _match.Value.b == session)) return; // already fighting
+                    if (_arenaQueue.Remove(session))
+                    {
+                        session.Send(new { t = "ev", k = "arena_leave" });
+                        break;
+                    }
+                    _arenaQueue.Add(session);
+                    session.Send(new { t = "ev", k = "arena_wait" });
+                    if (_arenaQueue.Count >= 2)
+                        StartMatch(_arenaQueue[0], _arenaQueue[1], now);
                     break;
                 }
             case "use":
@@ -191,6 +242,81 @@ public sealed class World
                     break;
                 }
         }
+    }
+
+    // ---------- arena (1v1, non-lethal) ----------
+
+    private static double Dist(Player a, Player b) =>
+        Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
+
+    private WsSession? OpponentOf(WsSession session)
+    {
+        if (_match == null) return null;
+        if (_match.Value.a == session) return _match.Value.b;
+        if (_match.Value.b == session) return _match.Value.a;
+        return null;
+    }
+
+    private void StartMatch(WsSession a, WsSession b, long now)
+    {
+        _arenaQueue.Remove(a);
+        _arenaQueue.Remove(b);
+        _match = (a, b, now + ArenaMatchMs);
+        var pa = a.Player!;
+        var pb = b.Player!;
+        pa.InArena = pb.InArena = true;
+        pa.X = ArenaA.x; pa.Y = ArenaA.y; pa.Hp = pa.MaxHp; pa.Dead = false;
+        pb.X = ArenaB.x; pb.Y = ArenaB.y; pb.Hp = pb.MaxHp; pb.Dead = false;
+        Broadcast(new { t = "ev", k = "arena_start", a = pa.Name, b = pb.Name });
+    }
+
+    private void HitPlayer(WsSession from, WsSession target, int dmg, string kind, long now)
+    {
+        var p = target.Player!;
+        if (!p.InArena || p.Dead) return;
+        p.Hp -= dmg;
+        p.LastDamageMs = now;
+        Broadcast(new { t = "ev", k = kind, n = p.Name, dmg, hp = Math.Max(p.Hp, 0), by = from.Player!.Name });
+        if (p.Hp <= 0)
+        {
+            p.Hp = 0;
+            EndMatch(from, target, now);
+        }
+    }
+
+    /// <summary>Ends the match. winner==null means a draw; loser==null means the opponent left.</summary>
+    private void EndMatch(WsSession? winner, WsSession? loser, long now)
+    {
+        if (_match == null) return;
+        var a = _match.Value.a;
+        var b = _match.Value.b;
+        _match = null;
+        if (winner != null)
+        {
+            winner.Player!.ArenaPoints += ArenaWinPoints;
+            winner.PersistProgress();
+            Broadcast(new { t = "ev", k = "arena_end", w = winner.Player!.Name, l = loser?.Player!.Name ?? "", pts = winner.Player!.ArenaPoints });
+        }
+        else
+        {
+            Broadcast(new { t = "ev", k = "arena_draw", a = a.Player!.Name, b = b.Player!.Name });
+        }
+        int cx = _map.Width / 2, cy = _map.Height / 2;
+        foreach (var s in new[] { a, b })
+        {
+            var p = s.Player!;
+            p.InArena = false;
+            p.Dead = false;
+            p.Hp = p.MaxHp;
+            p.X = cx; p.Y = cy;
+            s.NotifyProgress(p.Level, p.Xp, p.XpForNextLevel, p.Coins);
+        }
+    }
+
+    private void TickArena(long now)
+    {
+        if (_match != null && now >= _match.Value.endMs)
+            EndMatch(null, null, now); // time out: draw
     }
 
     private void HitMob(WsSession session, Mob target, int dmg, string kind)
@@ -311,7 +437,7 @@ public sealed class World
             }
 
             var target = m.TargetPlayerId != null
-                ? _entered.Select(s => s.Player).FirstOrDefault(p => p != null && p.Id == m.TargetPlayerId && !p.Dead)
+                ? _entered.Select(s => s.Player).FirstOrDefault(p => p != null && p.Id == m.TargetPlayerId && !p.Dead && !p.InArena)
                 : null;
             if (target == null)
             {

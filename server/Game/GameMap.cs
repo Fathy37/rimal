@@ -99,6 +99,11 @@ public static class MapBuilder
                 else if (r < 0.075) map[x, y] = Tile.Rock;
             }
 
+        // Arena clearing (south-west corner): kept free of obstacles.
+        for (int y = 31; y <= 38; y++)
+            for (int x = 2; x <= 11; x++)
+                map[x, y] = Tile.Sand;
+
         return map;
     }
 }

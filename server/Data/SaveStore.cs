@@ -24,6 +24,7 @@ public sealed class SaveStore
         public int Level { get; set; } = 1;
         public int Xp { get; set; } = 0;
         public int Coins { get; set; } = 0;
+        public int ArenaPoints { get; set; } = 0;
         public List<ItemRecord> Inv { get; set; } = new();
     }
 
@@ -107,13 +108,13 @@ public sealed class SaveStore
     }
 
     /// <summary>Returns null when the account has no character yet.</summary>
-    public (string name, string cls, int level, int xp, int coins, List<(string id, int qty)> inv)? GetChar(string user)
+    public (string name, string cls, int level, int xp, int coins, int ap, List<(string id, int qty)> inv)? GetChar(string user)
     {
         lock (_gate)
         {
             var c = _db.Users[user].Char;
             if (c == null) return null;
-            return (c.Name, c.Class, c.Level, c.Xp, c.Coins, c.Inv.Select(i => (i.Id, i.Qty)).ToList());
+            return (c.Name, c.Class, c.Level, c.Xp, c.Coins, c.ArenaPoints, c.Inv.Select(i => (i.Id, i.Qty)).ToList());
         }
     }
 
@@ -144,7 +145,7 @@ public sealed class SaveStore
         }
     }
 
-    public void SaveChar(string user, int level, int xp, int coins, List<(string id, int qty)> inv)
+    public void SaveChar(string user, int level, int xp, int coins, int ap, List<(string id, int qty)> inv)
     {
         lock (_gate)
         {
@@ -153,6 +154,7 @@ public sealed class SaveStore
             c.Level = level;
             c.Xp = xp;
             c.Coins = coins;
+            c.ArenaPoints = ap;
             c.Inv = inv.Select(i => new ItemRecord { Id = i.id, Qty = i.qty }).ToList();
             Save();
         }
