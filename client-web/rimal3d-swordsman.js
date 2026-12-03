@@ -1,0 +1,607 @@
+// رمال 3D: صفحة عرض الأنيميشن (منفصلة عن اللعبة). Three.js MIT, Quaternius CC0.
+import * as THREE from './vendor/three.module.js';
+import { GLTFLoader } from './vendor/GLTFLoader.js';
+import { MeshoptDecoder } from './vendor/meshopt_decoder.module.js';
+import * as FX from './fx.js';
+
+const BONE_MAP = {
+  'DEF-head': 'Head', 'DEF-neck': 'neck_01',
+  'DEF-spine.003': 'spine_03', 'DEF-spine.002': 'spine_02', 'DEF-spine.001': 'spine_01',
+  'DEF-hips': 'pelvis', 'root': 'root',
+};
+for (const S of ['L', 'R']) {
+  const u = S.toLowerCase();
+  BONE_MAP['DEF-shoulder.' + S] = 'clavicle_' + u;
+  BONE_MAP['DEF-upper_arm.' + S] = 'upperarm_' + u;
+  BONE_MAP['DEF-forearm.' + S] = 'lowerarm_' + u;
+  BONE_MAP['DEF-hand.' + S] = 'hand_' + u;
+  BONE_MAP['DEF-thigh.' + S] = 'thigh_' + u;
+  BONE_MAP['DEF-shin.' + S] = 'calf_' + u;
+  BONE_MAP['DEF-foot.' + S] = 'foot_' + u;
+  BONE_MAP['DEF-toe.' + S] = 'ball_' + u;
+  for (const [lib, ubc] of [['f_index', 'index'], ['f_middle', 'middle'], ['f_ring', 'ring'], ['f_pinky', 'pinky'], ['thumb', 'thumb']]) {
+    for (const n of ['01', '02', '03']) BONE_MAP['DEF-' + lib + '.' + n + '.' + S] = ubc + '_' + n + '_' + u;
+  }
+}
+
+const BONE_MAP_S = {};   // GLTFLoader بيشيل النقط من أسماء العظام
+for (const k of Object.keys(BONE_MAP)) BONE_MAP_S[k.replace(/\./g, '')] = BONE_MAP[k];
+
+function retargetClip(clip) {
+  const tracks = [];
+  for (const t of clip.tracks) {
+    const dot = t.name.lastIndexOf('.');
+    const node = t.name.slice(0, dot), prop = t.name.slice(dot + 1);
+    if (prop !== 'quaternion') continue;              // الدوران بس، مفيش إزاحة
+    const to = BONE_MAP[node] || BONE_MAP_S[node];
+    if (!to) continue;
+    const nt = t.clone();
+    nt.name = to + '.' + prop;
+    tracks.push(nt);
+  }
+  return new THREE.AnimationClip(clip.name, clip.duration, tracks);
+}
+
+
+const loader = new GLTFLoader();
+loader.setMeshoptDecoder(MeshoptDecoder);
+const load = u => new Promise((res, rej) => loader.load(u, res, undefined, rej));
+
+const MANUAL = /manual=1/.test(location.search);
+let simMs = 0; const timers = [];
+function later(fn, ms) { if (!MANUAL) return setTimeout(fn, ms); const t = { at: simMs + ms, fn }; timers.push(t); return t; }
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xf2cd96);
+scene.fog = new THREE.Fog(0xf0c993, 14, 60);
+const cam = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
+scene.add(new THREE.HemisphereLight(0xfff0d0, 0x9a7a50, 1.0));
+const sun = new THREE.DirectionalLight(0xfff1d6, 2.4);
+sun.position.set(-6, 10, 5); sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 30 });
+scene.add(sun);
+
+const tl = new THREE.TextureLoader();
+const dif = tl.load('assets/ground/sand_diff.webp'); dif.colorSpace = THREE.SRGBColorSpace;
+const nor = tl.load('assets/ground/sand_nor.webp');
+for (const t of [dif, nor]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(10, 10); }
+const ground = new THREE.Mesh(new THREE.CircleGeometry(60, 48),
+  new THREE.MeshStandardMaterial({ map: dif, normalMap: nor, roughness: 1 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+
+
+FX.init(scene, cam);
+// ---------------------------------------------------------------- مؤثرات (جزيئات دائرية ناعمة)
+const softTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const x = c.getContext('2d'); const gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+})();
+const parts = [], tasks = [];
+const POOL = [];
+function sprite(additive) {
+  const m = new THREE.SpriteMaterial({ map: softTex, transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending });
+  const s = new THREE.Sprite(m); s.visible = false; scene.add(s); return s;
+}
+for (let i = 0; i < 160; i++) POOL.push({ s: sprite(true), live: false });
+function puff(pos, vel, life, size, color, grow = 1, drag = 1.5, g = 0) {
+  const p = POOL.find(q => !q.live); if (!p) return;
+  p.live = true; p.t = 0; p.life = life; p.size = size; p.grow = grow; p.drag = drag; p.g = g;
+  p.v = new THREE.Vector3(vel.x, vel.y, vel.z);
+  p.s.position.set(pos.x, pos.y, pos.z); p.s.material.color.set(color); p.s.visible = true;
+  p.s.scale.setScalar(size);
+}
+function task(dur, fn, done) { tasks.push({ t: 0, dur, fn, done }); }
+function vfxUpdate(dt) {
+  for (const p of POOL) if (p.live) {
+    p.t += dt; const u = p.t / p.life;
+    if (u >= 1) { p.live = false; p.s.visible = false; continue; }
+    p.v.multiplyScalar(Math.max(0, 1 - p.drag * dt)); p.v.y -= p.g * dt;
+    p.s.position.addScaledVector(p.v, dt);
+    p.s.scale.setScalar(p.size * (1 + (p.grow - 1) * u));
+    p.s.material.opacity = (1 - u) * (1 - u);
+  }
+  for (let i = tasks.length - 1; i >= 0; i--) {
+    const k = tasks[i]; k.t += dt; const u = Math.min(1, k.t / k.dur);
+    k.fn(u, dt);
+    if (u >= 1) { if (k.done) k.done(); tasks.splice(i, 1); }
+  }
+}
+let shake = 0;
+const rnd = (a, b) => a + Math.random() * (b - a);
+
+// ================================================================ الأبطال الثمانية
+const M = (color, rough = 0.9, metal = 0, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, ...extra });
+const GLOW = (color) => M(color, 0.4, 0, { emissive: color, emissiveIntensity: 1.2 });
+// ---- خامات بالكود (قماش، جلد، معدن) + بيئة انعكاس بسيطة للمعادن ----
+function canvasTex(w, h, draw, rep = 1) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep, rep); t.anisotropy = 4; return t;
+}
+let _weave = null, _leather = null;
+function weaveTex() {
+  return _weave || (_weave = canvasTex(128, 128, (x, w, h) => {
+    x.fillStyle = '#d8d8d8'; x.fillRect(0, 0, w, h);
+    for (let i = 0; i < w; i += 4) for (let j = 0; j < h; j += 4) { const v = ((i + j) / 4) % 2 ? 190 : 235; x.fillStyle = `rgb(${v},${v},${v})`; x.fillRect(i, j, 4, 2); x.fillStyle = `rgb(${v - 25},${v - 25},${v - 25})`; x.fillRect(i, j + 2, 4, 2); }
+    for (let k = 0; k < 300; k++) { x.fillStyle = 'rgba(0,0,0,0.05)'; x.fillRect(Math.random() * w, Math.random() * h, 2, 1); }
+  }));
+}
+function leatherTex() {
+  return _leather || (_leather = canvasTex(128, 128, (x, w, h) => {
+    x.fillStyle = '#c8c8c8'; x.fillRect(0, 0, w, h);
+    for (let k = 0; k < 900; k++) { const v = 150 + Math.random() * 90; x.fillStyle = `rgba(${v},${v},${v},0.5)`; x.beginPath(); x.arc(Math.random() * w, Math.random() * h, 1 + Math.random() * 3, 0, 6.3); x.fill(); }
+  }));
+}
+let _env = null;
+function envTex() {
+  if (_env) return _env;
+  const sc = new THREE.Scene();
+  const g = new THREE.SphereGeometry(20, 24, 16), n = g.attributes.position.count, col = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { const y = g.attributes.position.getY(i) / 20; const t = (y + 1) / 2; const c = new THREE.Color().setHSL(0.09, 0.45, 0.25 + 0.6 * t * t); col.set([c.r, c.g, c.b], i * 3); }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  sc.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+  for (const [x, y, z, s] of [[8, 10, 6, 5], [-10, 6, -4, 3], [0, 14, -8, 4]]) { const m = new THREE.Mesh(new THREE.BoxGeometry(s, s * 0.4, s), new THREE.MeshBasicMaterial({ color: 0xfff4dc })); m.position.set(x, y, z); sc.add(m); }
+  const pm = new THREE.PMREMGenerator(renderer); _env = pm.fromScene(sc, 0.02).texture; return _env;
+}
+const METAL = (c, r = 0.25, m = 1) => M(c, r, m, { envMap: envTex(), envMapIntensity: 1.3 });
+
+// نوع الجسم + تفاصيل اللبس + السلاح + المهارات (النص من ورقة التصميم، الباقي مقترح مننا)
+const HEROES = [
+  { id: 'sayyaf', name: 'السياف', role: 'ضرر قريب سريع', body: 'male', model: 'moc_Male_Ranger', flip: true,
+    look: { tunic: 0x2b3f63, pants: 0xe2d6b8, boots: 0x3a2616, sash: 0xb3262e, wrap: 0xb3262e, hem: 0.33, sleeves: true, head: 'band', cloth: true },
+    gear: ['sword', 'scabbard', 'cape'],
+    skills: [
+      { n: 'ضربة خاطفة', d: 'ضربة سريعة. كل ضربة بتزوّد سرعة السياف شوية.', clip: 'Sword_Attack', fx: 'quick', c: 0x9fd8ff },
+      { n: 'سلسلة النصل', d: 'تلات ضربات ورا بعض، وكل ضربة أسرع وأقوى من اللي قبلها.', clip: 'Sword_Attack', fx: 'chain', c: 0xffd27a, sig: true },
+      { n: 'اندفاع البرق', d: 'يخترق صف الأعداء بسرعة ويضرب كل واحد فيهم.', clip: 'Sword_Attack', fx: 'dashthru', c: 0x8fe0ff },
+      { n: 'دوامة السيوف', d: 'يلف حوالين نفسه ويضرب كل اللي قريب.', clip: 'Sword_Attack', fx: 'whirl', c: 0xffb347 },
+      { n: 'رقصة النصل', d: 'حالة على نفسه: سرعة حركة وهجوم أعلى لمدة قصيرة.', clip: 'Interact', fx: 'haste', c: 0x7affc8, buff: true },
+      { n: 'جرح عميق', d: 'ضربة تنزّف العدو وتضعّف دفاعه.', clip: 'Sword_Attack', fx: 'bleed', c: 0xff4a4a, debuff: true },
+    ] },
+];
+
+// ---- لبس بقطع مقصوصة من شبكة الجسم ومربوطة على نفس الهيكل ----
+function dressUp(root, L) {
+  let body = null, best = 0;
+  root.traverse(o => { if (o.isSkinnedMesh && o.geometry.attributes.position.count > best) { best = o.geometry.attributes.position.count; body = o; } });
+  if (!body) return;
+  const g = body.geometry, pos = g.attributes.position, nor = g.attributes.normal;
+  const si = g.attributes.skinIndex, sw = g.attributes.skinWeight, bones = body.skeleton.bones;
+  const n = pos.count;
+  let y0 = 1e9, y1 = -1e9;
+  for (let i = 0; i < n; i++) { const y = pos.getY(i); if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  const H = y1 - y0;
+  const cat = new Array(n), hh = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    hh[i] = (pos.getY(i) - y0) / H;
+    let bi = 0, bw = -1;
+    const w = [sw.getX(i), sw.getY(i), sw.getZ(i), sw.getW(i)], ix = [si.getX(i), si.getY(i), si.getZ(i), si.getW(i)];
+    for (let j = 0; j < 4; j++) if (w[j] > bw) { bw = w[j]; bi = ix[j]; }
+    cat[i] = (bones[bi] ? bones[bi].name : '').toLowerCase();
+  }
+  const is = (i, re) => re.test(cat[i]);
+  const hem = L.hem;
+  const P = {
+    tunic: i => (is(i, /spine|clavicle/) && hh[i] > 0.5) || (L.sleeves && is(i, /upperarm/)) || (is(i, /pelvis|thigh|calf|foot/) && hh[i] > hem && hh[i] > 0.04 && hem < 0.25 ? hh[i] > hem : (is(i, /pelvis|thigh|calf/) && hh[i] > hem)),
+    pants: i => hem > 0.18 && is(i, /pelvis|thigh|calf/) && hh[i] <= hem && hh[i] > 0.15,
+    boots: i => is(i, /calf|foot|ball/) && hh[i] <= 0.15,
+    sash: i => is(i, /pelvis|spine_01/) && hh[i] > 0.505 && hh[i] < 0.565,
+  };
+  if (L.head === 'turban') P.wrap = i => is(i, /^head/) && hh[i] > 0.915;
+  if (L.head === 'band') P.wrap = i => is(i, /^head/) && hh[i] > 0.935 && hh[i] < 0.965;
+  if (L.head === 'hood') P.wrap = i => (is(i, /^head/) && hh[i] > 0.90) || (is(i, /neck/) && hh[i] > 0.86);
+  const mats = { tunic: M(L.tunic, 1), pants: M(L.pants, 1), boots: M(L.boots, 0.8), sash: M(L.sash, 0.9), wrap: M(L.wrap, 0.95) };
+  if (L.cloth) { const wv = weaveTex(); for (const k of ['tunic', 'pants', 'sash', 'wrap']) { mats[k].map = wv; } const lt = leatherTex(); mats.boots.map = lt; }
+  const infl = { tunic: 0.011, pants: 0.0075, boots: 0.010, sash: 0.016, wrap: L.head === 'hood' ? 0.03 : 0.022 };
+  const uvA = g.attributes.uv;
+  const idx = g.index ? g.index.array : null;
+  const tris = idx ? idx.length / 3 : n / 3;
+  for (const key of Object.keys(P)) {
+    const f = P[key];
+    const A = [], Nn = [], SI = [], SW = [], UV = [];
+    for (let t = 0; t < tris; t++) {
+      const a = idx ? idx[t * 3] : t * 3, b = idx ? idx[t * 3 + 1] : t * 3 + 1, c = idx ? idx[t * 3 + 2] : t * 3 + 2;
+      if (!(f(a) && f(b) && f(c))) continue;
+      for (const v of [a, b, c]) {
+        const e = infl[key] * H;
+        A.push(pos.getX(v) + nor.getX(v) * e, pos.getY(v) + nor.getY(v) * e, pos.getZ(v) + nor.getZ(v) * e);
+        Nn.push(nor.getX(v), nor.getY(v), nor.getZ(v)); if (uvA) UV.push(uvA.getX(v) * 28, uvA.getY(v) * 28);
+        SI.push(si.getX(v), si.getY(v), si.getZ(v), si.getW(v));
+        SW.push(sw.getX(v), sw.getY(v), sw.getZ(v), sw.getW(v));
+      }
+    }
+    if (!A.length) continue;
+    const ng = new THREE.BufferGeometry();
+    ng.setAttribute('position', new THREE.Float32BufferAttribute(A, 3));
+    ng.setAttribute('normal', new THREE.Float32BufferAttribute(Nn, 3));
+    if (UV.length) ng.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2));
+    ng.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(SI, 4));
+    ng.setAttribute('skinWeight', new THREE.Float32BufferAttribute(SW, 4));
+    const m = new THREE.SkinnedMesh(ng, mats[key]);
+    m.bind(body.skeleton, body.bindMatrix);
+    m.castShadow = true; m.frustumCulled = false;
+    body.parent.add(m);
+  }
+}
+
+// ---- قطع مربوطة على العظام (مصنوعة بالكود، مقاس بالمتر) ----
+function attach(boneName, obj, pos = [0, 0, 0], rot = [0, 0, 0]) {
+  const b = model.getObjectByName(boneName); if (!b) return null;
+  const ws = new THREE.Vector3(); b.getWorldScale(ws);
+  const h = new THREE.Group(); h.scale.setScalar(1 / ws.x);
+  h.position.set(pos[0] / ws.x, pos[1] / ws.x, pos[2] / ws.x);
+  h.rotation.set(rot[0], rot[1], rot[2]);
+  h.add(obj); b.add(h);
+  obj.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  return h;
+}
+const cyl = (r, h, mat, seg = 12) => new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), mat);
+function blade(len, w, mat) {
+  const s = new THREE.Shape();
+  s.moveTo(0, 0); s.lineTo(w, 0); s.quadraticCurveTo(w * 1.6, len * 0.6, w * 3.2, len); s.lineTo(w * 2.0, len + 0.03); s.quadraticCurveTo(0, len * 0.65, 0, 0);
+  const g = new THREE.ExtrudeGeometry(s, { depth: 0.012, bevelEnabled: false }); g.translate(-w * 0.5, 0, -0.006);
+  return new THREE.Mesh(g, mat);
+}
+const GOLD = () => M(0xc9a043, 0.4, 0.8), STEEL = () => M(0xcfd6dc, 0.28, 0.9), WOOD = () => M(0x4a2f1b, 0.9);
+function buildGear(spec) {
+  const [name, arg] = spec.split(':');
+  const col = arg ? parseInt(arg, 16) : 0xc9a043;
+  if (name === 'sword') { buildSword(); return; }
+  if (name === 'scabbard') { buildScabbard(); return; }
+  if (name === 'cape') { buildCape(); return; }
+  if (name === 'pauldrons') {
+    for (const s of ['l', 'r']) {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(0.1, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), M(col, 0.45, 0.7)); m.scale.set(1.1, 0.8, 1.1);
+      attach('upperarm_' + s, m, [0, 0.0, 0], [0, 0, 0]);
+    }
+  } else if (name === 'mace') {
+    const g = new THREE.Group(); const h = cyl(0.02, 0.5, WOOD()); h.position.y = 0.2; const head = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 10), M(0x6a6a70, 0.4, 0.8)); head.position.y = 0.48;
+    g.add(h, head); for (let i = 0; i < 6; i++) { const sp = new THREE.Mesh(new THREE.ConeGeometry(0.02, 0.06, 6), STEEL()); const a = i / 6 * Math.PI * 2; sp.position.set(Math.cos(a) * 0.075, 0.48, Math.sin(a) * 0.075); sp.rotation.z = -Math.cos(a) * 1.4; sp.rotation.x = Math.sin(a) * 1.4; g.add(sp); }
+    attach('hand_r', g, [0, 0, 0]);
+  } else if (name === 'shield') {
+    const g = new THREE.Group(); const d = cyl(0.27, 0.035, M(col, 0.5, 0.6), 24); d.rotation.x = Math.PI / 2;
+    const boss = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 8), STEEL()); boss.position.z = 0.03;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.02, 8, 28), STEEL());
+    g.add(d, boss, rim); attach('lowerarm_l', g, [0, 0.12, 0.12], [0, Math.PI / 2, 0]);
+  } else if (name === 'dagger' || name === 'dagger2') {
+    for (const s of (name === 'dagger2' ? ['r', 'l'] : ['r'])) {
+      const g = new THREE.Group(); const b = blade(0.3, 0.025, STEEL()); b.position.y = 0.1;
+      const gr = cyl(0.016, 0.1, WOOD()); gr.position.y = 0.04; const cg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.018, 0.03), GOLD()); cg.position.y = 0.1;
+      g.add(b, gr, cg); attach('hand_' + s, g, [0, 0, 0]);
+    }
+  } else if (name === 'bow') {
+    const g = new THREE.Group();
+    const arc = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.018, 8, 28, Math.PI * 0.8), WOOD()); arc.rotation.z = Math.PI / 2 - Math.PI * 0.4; arc.position.x = -0.38;
+    const str = cyl(0.004, 0.62, M(0xe6dcc0)); str.position.x = 0;
+    g.add(arc, str); g.rotation.x = Math.PI / 2; attach('hand_l', g, [0, 0, 0]);
+  } else if (name === 'staff') {
+    const g = new THREE.Group(); const sh = cyl(0.022, 1.7, WOOD()); sh.position.y = 0.25;
+    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.075, 14, 10), GLOW(col)); orb.position.y = 1.15; orb.name = 'orb';
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.012, 6, 16), GOLD()); ring.position.y = 1.05; ring.rotation.x = Math.PI / 2;
+    g.add(sh, orb, ring); attach('hand_r', g, [0, 0, 0]);
+  } else if (name === 'quiver') {
+    const g = new THREE.Group(); const q = cyl(0.06, 0.45, M(0x5a3a22, 0.9)); const f = cyl(0.045, 0.1, M(0xe6dcc0)); f.position.y = 0.26;
+    g.add(q, f); attach('spine_03', g, [0, 0.0, -0.15], [0.25, 0, 0.2]);
+  } else if (name === 'drum') {
+    const g = new THREE.Group(); const d = cyl(0.17, 0.2, M(0x8a3a22, 0.8)); const top = cyl(0.175, 0.012, M(0xe6dcc0, 0.9)); top.position.y = 0.105;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.012, 6, 20), GOLD()); rim.rotation.x = Math.PI / 2; rim.position.y = 0.1;
+    g.add(d, top, rim); attach('pelvis', g, [0, 0.0, 0.24], [Math.PI / 2 - 0.4, 0, 0]);
+    for (const s of ['l', 'r']) { const st = cyl(0.012, 0.28, WOOD()); const kn = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), WOOD()); kn.position.y = 0.14; const gg = new THREE.Group(); gg.add(st, kn); attach('hand_' + s, gg, [0, 0.0, 0]); }
+  }
+}
+
+// ---------------------------------------------------------------- تحميل البطل
+let mixer = null, model = null, heroRoot = null, current = null, actions = {}, libAnims = null, heroIdx = -1, ready = false;
+const dummies = [];
+function front(d, y = 1.1) { return { x: heroRoot.position.x, y, z: heroRoot.position.z + d }; }
+function clearHero() {
+  if (heroRoot) { scene.remove(heroRoot); heroRoot = null; }
+  actions = {}; mixer = null; current = null;
+}
+async function selectHero(i) {
+  ready = false; heroIdx = i;
+  const H = HEROES[i];
+  document.querySelectorAll('#heroes button').forEach((b, k) => b.classList.toggle('on', k === i));
+  document.getElementById('hname').textContent = H.name + ' · ' + H.role;
+  const [body, lib] = await Promise.all([load(H.model ? 'assets/models/' + H.model + '.glb' : 'assets/models/ubc_' + H.body + '.glb'), libAnims ? Promise.resolve(libAnims) : load('assets/models/AnimationLibrary_Godot_Standard.gltf')]);
+  libAnims = lib;
+  if (heroIdx !== i) return;
+  clearHero();
+  const m = body.scene; model = m;
+  m.updateMatrixWorld(true);
+  const v = new THREE.Vector3(), bb = new THREE.Box3();
+  m.traverse(o => { if (o.isBone) bb.expandByPoint(o.getWorldPosition(v)); });
+  const k = (H.body === 'female' ? 1.8 : 1.92) / Math.max(0.05, bb.max.y - bb.min.y);
+  m.scale.setScalar(k); m.updateMatrixWorld(true);
+  const bb2 = new THREE.Box3(); m.traverse(o => { if (o.isBone) bb2.expandByPoint(o.getWorldPosition(v)); });
+  m.position.y = -bb2.min.y;
+  m.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
+  if (H.flip) m.rotation.y = Math.PI;
+  if (H.model) { if (new URLSearchParams(location.search).get('hood') === '0') m.traverse(o => { if (/Hood/.test(o.name)) o.visible = false; }); } else dressUp(m, H.look);
+  heroRoot = new THREE.Group(); heroRoot.add(m); scene.add(heroRoot);
+  for (const g of H.gear) buildGear(g);
+  mixer = new THREE.AnimationMixer(m);
+  const need = new Set(['Sword_Idle', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Sword_Attack']); H.skills.forEach(s => need.add(s.clip));
+  for (const cn of need) { const c = lib.animations.find(x => x.name === cn); if (c) actions[cn] = mixer.clipAction(retargetClip(c)); }
+  buildSkillButtons(H);
+  play('Sword_Idle', 0);
+  document.getElementById('sdesc').textContent = 'اختار مهارة';
+  ready = true;
+}
+function buildSkillButtons(H) {
+  const bar = document.getElementById('skills'); bar.innerHTML = '';
+  H.skills.forEach((s, i) => {
+    const b = document.createElement('button'); b.textContent = (s.sig ? '★ ' : '') + s.n; b.onclick = () => cast(i); bar.appendChild(b);
+  });
+  { const b = document.createElement('button'); b.textContent = 'تقريب'; b.className = 'mv'; b.onclick = () => { camClose = !camClose; }; bar.appendChild(b); }
+  for (const [k, lab] of [['Walk_Loop', 'مشي'], ['Jog_Fwd_Loop', 'جري'], ['Sprint_Loop', 'سرعة'], ['Sword_Idle', 'وقفة']]) {
+    const b = document.createElement('button'); b.textContent = lab; b.className = 'mv'; b.onclick = () => play(k); bar.appendChild(b);
+  }
+}
+function play(name, fade = 0.2) {
+  const a = actions[name]; if (!a) return;
+  const once = !/_Loop$|^Sword_Idle$/.test(name);
+  const prev = current && actions[current];
+  a.reset(); a.enabled = true;
+  if (once) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; } else a.setLoop(THREE.LoopRepeat, Infinity);
+  a.setEffectiveWeight(1).setEffectiveTimeScale(1);
+  if (prev && prev !== a) prev.crossFadeTo(a, fade, false);
+  a.play(); current = name;
+  if (once) { const my = a; later(() => { if (current === name) play('Sword_Idle', 0.25); }, Math.max(400, a.getClip().duration * 1000 - 100)); }
+}
+function handPos(side = 'r') { const h = model.getObjectByName('hand_' + side); const p = new THREE.Vector3(); if (h) h.getWorldPosition(p); return p; }
+
+// ---- أهداف تدريب ----
+function setupDummies() {
+  for (const z of [3.0, 4.6]) {
+    const g = new THREE.Group();
+    const post = cyl(0.07, 1.3, WOOD()); post.position.y = 0.65;
+    const bodyM = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.7, 14), M(0xb89a66, 1)); bodyM.position.y = 1.05;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 10), M(0xb89a66, 1)); head.position.y = 1.55;
+    g.add(post, bodyM, head); g.position.set(0, 0, z); g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+    scene.add(g); dummies.push(g);
+  }
+}
+setupDummies();
+
+// ---------------------------------------------------------------- مؤثرات المهارات
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+function ringGround(p, color, size = 6, dur = 0.5, y = 0.06) {
+  const rg = new THREE.RingGeometry(0.2, 0.32, 48);
+  const rm = new THREE.MeshBasicMaterial({ color, transparent: true, side: THREE.DoubleSide, depthWrite: false });
+  const r = new THREE.Mesh(rg, rm); r.rotation.x = -Math.PI / 2; r.position.set(p.x, y, p.z); scene.add(r);
+  task(dur, u => { r.scale.setScalar(1 + u * size); rm.opacity = 0.9 * (1 - u); }, () => { scene.remove(r); rg.dispose(); rm.dispose(); });
+}
+function burstAt(p, color, n = 30, sp = 4, g = 5, size = 0.2) {
+  for (let i = 0; i < n; i++) { const a = rnd(0, 6.28); const s = rnd(sp * 0.3, sp); puff(p, { x: Math.cos(a) * s, y: rnd(0.5, sp), z: Math.sin(a) * s }, rnd(0.4, 0.9), rnd(size * 0.5, size), color, 0.3, 2, g); }
+}
+function dust(p, n = 10) { for (let i = 0; i < n; i++) puff({ x: p.x, y: 0.15, z: p.z }, { x: rnd(-1.6, 1.6), y: rnd(0.3, 1.2), z: rnd(-1.6, 1.6) }, rnd(0.7, 1.2), rnd(0.5, 0.9), 0xcfa66a, 2.4, 2, -0.1); }
+function flyTo(from, to, dur, color, size, onHit, trail = 3) {
+  const o = sprite(true); o.visible = true; o.material.color.set(color); o.scale.setScalar(size);
+  const c = sprite(true); c.visible = true; c.material.color.set(0xffffff); c.scale.setScalar(size * 0.4);
+  task(dur, u => {
+    const x = from.x + (to.x - from.x) * u, y = from.y + (to.y - from.y) * u, z = from.z + (to.z - from.z) * u;
+    o.position.set(x, y, z); c.position.set(x, y, z);
+    for (let i = 0; i < trail; i++) puff({ x, y, z }, { x: rnd(-0.3, 0.3), y: rnd(-0.3, 0.3), z: rnd(-0.3, 0.3) }, rnd(0.2, 0.4), size * rnd(0.5, 0.8), color, 0.2, 2);
+  }, () => { scene.remove(o); scene.remove(c); if (onHit) onHit(); });
+}
+function arrowMesh(from, to, dur, color, onEnd, through) {
+  const a = new THREE.Group();
+  const sh = cyl(0.012, 0.7, WOOD()); sh.rotation.x = Math.PI / 2;
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.1, 6), STEEL()); tip.rotation.x = Math.PI / 2; tip.position.z = 0.4;
+  a.add(sh, tip); scene.add(a); a.position.copy(from); a.lookAt(to);
+  task(dur, u => {
+    a.position.set(from.x + (to.x - from.x) * u, from.y + (to.y - from.y) * u, from.z + (to.z - from.z) * u);
+    puff(a.position, { x: 0, y: 0, z: 0 }, 0.25, 0.14, color, 0.3, 2);
+    if (through) through(a.position);
+  }, () => { scene.remove(a); if (onEnd) onEnd(); });
+}
+function numberAt(z, val, crit) { FX.spawnDamage({ x: 0, y: 1.9, z }, val, crit); }
+function stars(p) { task(1.5, () => { puff({ x: p.x + rnd(-0.25, 0.25), y: p.y, z: p.z + rnd(-0.25, 0.25) }, { x: 0, y: 0.3, z: 0 }, 0.5, 0.14, 0xffe27a, 0.4, 2); }); }
+function aura(color, dur = 2, radius = 0.7, up = 1.2, rate = 3) {
+  task(dur, () => { for (let i = 0; i < rate; i++) { const a = rnd(0, 6.28), r = rnd(0.2, radius); puff({ x: heroRoot.position.x + Math.cos(a) * r, y: 0.1, z: heroRoot.position.z + Math.sin(a) * r }, { x: 0, y: up, z: 0 }, rnd(0.6, 1.0), 0.16, color, 0.3, 0.2); } });
+}
+function setAlpha(a) { model.traverse(o => { if (o.isMesh) { const ms = Array.isArray(o.material) ? o.material : [o.material]; for (const mm of ms) { mm.transparent = a < 1; mm.opacity = a; } } }); }
+function slashTrail(color, dur = 0.4, hand = 'r') {
+  task(dur, () => { const p = handPos(hand); for (let i = 0; i < 3; i++) puff({ x: p.x + rnd(-0.1, 0.1), y: p.y + rnd(-0.1, 0.1), z: p.z + rnd(-0.1, 0.1) }, { x: rnd(-0.3, 0.3), y: rnd(-0.2, 0.3), z: rnd(-0.3, 0.3) }, rnd(0.25, 0.4), rnd(0.22, 0.34), color, 0.3, 3); });
+}
+const T1 = () => V3(0, 1.2, 3.0), T2 = () => V3(0, 1.2, 4.6);
+
+// ================= سيف السياف: نصل معقوف + مقبض ملفوف + حرس ذهب + رونات بتنوّر وقت المهارات
+const GRIP = (new URLSearchParams(location.search).get('grip') || '0,0,-90').split(',').map(Number);
+const GRIPPOS = (new URLSearchParams(location.search).get('gpos') || '0,0,0').split(',').map(Number);
+let swordMats = [], swordGroup = null, glow = 0, trailOn = false;
+function buildSword() {
+  const g = new THREE.Group();
+  const L = 0.86, W = 0.036, bend = 0.11;
+  const sh = new THREE.Shape(); const N = 14;
+  const cx = t => bend * t * t;
+  const wd = t => W * (1 - 0.55 * t) * (t > 0.93 ? (1 - t) / 0.07 * 0.6 + 0.4 : 1);
+  sh.moveTo(cx(0) - W * 0.5, 0);
+  for (let i = 1; i <= N; i++) { const t = i / N; sh.lineTo(cx(t) - wd(t) * 0.35, t * L); }
+  sh.lineTo(cx(1) + 0.012, L + 0.035);
+  for (let i = N; i >= 0; i--) { const t = i / N; sh.lineTo(cx(t) + wd(t) * 0.65, t * L * (i === N ? 0.985 : 1)); }
+  const bg = new THREE.ExtrudeGeometry(sh, { depth: 0.008, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.005, bevelSegments: 2 });
+  bg.translate(0, 0, -0.004);
+  const bm = METAL(0xdfe6ec, 0.18, 1); swordMats.push(bm);
+  const bl = new THREE.Mesh(bg, bm); bl.position.y = 0.1; g.add(bl);
+  // رونات مضيئة على النصل
+  const runeM = new THREE.MeshBasicMaterial({ color: 0x9fd8ff, transparent: true, opacity: 0.0 }); swordMats.push(runeM); g.userData.rune = runeM;
+  for (let i = 0; i < 6; i++) { const t = 0.2 + i * 0.1; const r = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.03 - (i % 2) * 0.012, 0.012), runeM); r.position.set(cx(t) + 0.004, 0.1 + t * L, 0.0); g.add(r); }
+  // حرس + مقبض + رأس المقبض
+  const gm = METAL(0xc9a043, 0.3, 0.9);
+  const guard = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.022, 0.038), gm); guard.position.y = 0.095; g.add(guard);
+  for (const s of [-1, 1]) { const k = new THREE.Mesh(new THREE.SphereGeometry(0.017, 10, 8), gm); k.position.set(s * 0.085, 0.095, 0); g.add(k); }
+  const gripM = M(0x6e1c22, 0.8); gripM.map = leatherTex();
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.02, 0.2, 12), gripM); grip.position.y = -0.0; g.add(grip);
+  for (let i = 0; i < 7; i++) { const w = new THREE.Mesh(new THREE.TorusGeometry(0.0205, 0.0035, 6, 14), gm); w.rotation.x = Math.PI / 2; w.position.y = -0.085 + i * 0.026; g.add(w); }
+  const pom = new THREE.Mesh(new THREE.SphereGeometry(0.03, 12, 10), gm); pom.position.y = -0.105; g.add(pom);
+  // خرزة وشرابة حمرا
+  const tas = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.1, 8), M(0xb3262e, 0.9)); tas.position.set(0, -0.17, 0); tas.rotation.x = Math.PI; g.add(tas);
+  const tip = new THREE.Object3D(); tip.position.set(cx(1), 0.1 + L, 0); tip.name = 'swtip'; g.add(tip);
+  const base = new THREE.Object3D(); base.position.set(0, 0.16, 0); base.name = 'swbase'; g.add(base);
+  const mid = new THREE.Object3D(); mid.position.set(cx(0.6), 0.1 + L * 0.6, 0); mid.name = 'swmid'; g.add(mid);
+  const r = GRIP.map(v => v * Math.PI / 180);
+  swordGroup = attach('hand_r', g, GRIPPOS, r);
+  swordGroup.userData.inner = g;
+}
+function buildScabbard() {
+  const g = new THREE.Group();
+  const sm = M(0x2a1a12, 0.7); sm.map = leatherTex();
+  const sc = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.02, 0.82, 10), sm); sc.position.y = -0.38; g.add(sc);
+  const gm = METAL(0xc9a043, 0.3, 0.9);
+  for (const y of [-0.0, -0.75]) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.031, 0.031, 0.04, 10), gm); b.position.y = y; g.add(b); }
+  g.rotation.z = 1.25;     // مايل على الخصر
+  attach('pelvis', g, [-0.2, -0.03, -0.06], [0, 0, 0]);
+}
+// عباية قصيرة: شبكة بتتحرك بالكود
+let cape = null;
+function buildCape() {
+  const g = new THREE.PlaneGeometry(0.46, 0.95, 8, 14);
+  const m = M(0x8a1f2a, 0.85); m.side = THREE.DoubleSide; m.map = weaveTex();
+  const mesh = new THREE.Mesh(g, m); mesh.castShadow = true; mesh.frustumCulled = false;
+  const trim = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.07, 8, 1), M(0xc9a043, 0.5, 0.6)); trim.visible = false;
+  const holder = new THREE.Group(); holder.add(mesh); scene.add(holder);
+  cape = { holder, mesh, base: g.attributes.position.array.slice(), t: 0, last: new THREE.Vector3(), vel: 0 };
+}
+const _cp = new THREE.Vector3();
+function updateCape(dt) {
+  if (!cape || !model) return;
+  const sp = model.getObjectByName('spine_03'), nk = model.getObjectByName('neck_01'); if (!sp) return;
+  sp.getWorldPosition(_cp); const nkp = new THREE.Vector3(); (nk || sp).getWorldPosition(nkp);
+  const mv = _cp.distanceTo(cape.last) / Math.max(dt, 1e-3); cape.last.copy(_cp); cape.vel += (Math.min(mv, 8) - cape.vel) * Math.min(1, dt * 4);
+  cape.t += dt;
+  const yaw = heroRoot ? heroRoot.rotation.y : 0;
+  cape.holder.position.set(_cp.x, nkp.y - 0.02, _cp.z); cape.holder.rotation.set(0, yaw + Math.PI, 0);
+  // الشبكة معلّقة من أعلى (y=0) لتحت، وتتحرك للخلف مع السرعة
+  const pa = cape.mesh.geometry.attributes.position, b = cape.base;
+  cape.holder.position.addScaledVector(new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)), -0.16);
+  for (let i = 0; i < pa.count; i++) {
+    const x = b[i * 3], y = b[i * 3 + 1]; const k = (0.475 - y) / 0.95;       // 0 فوق، 1 تحت
+    const wave = Math.sin(cape.t * 3 + x * 5 + k * 4) * 0.025 * k + Math.sin(cape.t * 7 + k * 6) * 0.012 * k * cape.vel * 0.3;
+    pa.setXYZ(i, x * (1 + k * 0.25), y - 0.475 * 0 + 0.0, wave + k * k * (0.06 + cape.vel * 0.07) + k * 0.05);
+  }
+  pa.needsUpdate = true; cape.mesh.geometry.computeVertexNormals(); cape.mesh.position.y = -0.475 * 0 - 0.475;
+}
+// ======== أثر النصل: شريط بين طرف النصل وقاعدته
+const TR_N = 9; const trail = { pts: [], mesh: null };
+(function initTrail() {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TR_N * 2 * 3), 3));
+  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(TR_N * 2 * 4), 4));
+  const idx = []; for (let i = 0; i < TR_N - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } g.setIndex(idx);
+  const m = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+  trail.mesh = new THREE.Mesh(g, m); trail.mesh.frustumCulled = false; scene.add(trail.mesh); trail.color = new THREE.Color(0x9fd8ff);
+})();
+const _a = new THREE.Vector3(), _b = new THREE.Vector3();
+function updateTrail(dt) {
+  if (!swordGroup) return;
+  const g = swordGroup.userData.inner; const tip = g.getObjectByName('swtip'), base = g.getObjectByName('swmid');
+  tip.getWorldPosition(_a); base.getWorldPosition(_b);
+  trail.pts.unshift({ a: _a.clone(), b: _b.clone(), age: 0 });
+  if (trail.pts.length > TR_N) trail.pts.pop();
+  for (const p of trail.pts) p.age += dt;
+  const pos = trail.mesh.geometry.attributes.position, col = trail.mesh.geometry.attributes.color;
+  for (let i = 0; i < TR_N; i++) {
+    const p = trail.pts[Math.min(i, trail.pts.length - 1)] || { a: _a, b: _b, age: 1 };
+    pos.setXYZ(i * 2, p.a.x, p.a.y, p.a.z); pos.setXYZ(i * 2 + 1, p.b.x, p.b.y, p.b.z);
+    const al = trailOn ? Math.max(0, 1 - i / TR_N) * 0.6 : 0;
+    col.setXYZW(i * 2, trail.color.r, trail.color.g, trail.color.b, al); col.setXYZW(i * 2 + 1, 1, 1, 1, al * 0.2);
+  }
+  pos.needsUpdate = true; col.needsUpdate = true;
+  // نصل بيلمع وجزيئات من الحافة وقت الإضاءة
+  const rune = g.userData.rune; if (rune) { rune.opacity = Math.min(1, glow * 1.2); rune.color.copy(trail.color); }
+  const bm = swordMats[0]; if (bm) { bm.emissive.copy(trail.color); bm.emissiveIntensity = glow * 0.9; }
+  if (glow > 0.15 && Math.random() < 0.8) puff({ x: _a.x + rnd(-0.03, 0.03), y: _a.y + rnd(-0.03, 0.03), z: _a.z + rnd(-0.03, 0.03) }, { x: rnd(-0.2, 0.2), y: rnd(0.2, 0.6), z: rnd(-0.2, 0.2) }, 0.45, 0.07, trail.color.getHex(), 0.4, 2);
+}
+let glowT = 0; function glowFor(sec, color) { trail.color.set(color); glow = 1; glowT = sec; trailOn = true; }
+function swing(sec, color) { trail.pts.length = 0; trail.color.set(color); trailOn = true; later(() => { trailOn = false; }, sec * 1000); }
+// ======== مهارات السياف
+function ghosts(n, dur, color) {   // صور خلفية (afterimages) بسيطة: وهج على شكل جسم
+  for (let i = 0; i < n; i++) later(() => { const p = heroRoot.position; for (let k = 0; k < 8; k++) puff({ x: p.x + rnd(-0.15, 0.15), y: rnd(0.2, 1.8), z: p.z + rnd(-0.1, 0.1) }, { x: 0, y: 0, z: 0 }, 0.45, rnd(0.3, 0.5), color, 0.6, 1); }, i * dur / n);
+}
+const FXS = {
+  quick(c) { swing(0.5, c); glowFor(0.8, c); later(() => { burstAt(front(1.2, 1.2), c, 10, 2.5, 3, 0.18); numberAt(3.0, 34); haste(1); }, 300); },
+  chain(c) {
+    glowFor(2.2, c);
+    for (let i = 0; i < 3; i++) later(() => {
+      const a = mixer && actions['Sword_Attack']; if (a) { a.reset(); a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; a.timeScale = 1 + i * 0.5; a.play(); }
+      swing(0.4, c); later(() => { const p = front(1.2, 1.1 + i * 0.1); burstAt(p, c, 10 + i * 6, 2.5 + i, 3, 0.18 + i * 0.04); ringGround(front(1.2, 0), c, 2 + i, 0.3); numberAt(3.0, 30 + i * 22, i === 2); haste(i + 1); shake = 0.04 + i * 0.03; }, 260 / (1 + i * 0.5));
+    }, 380 + [0, 1, 2].slice(0, i).reduce((s, k) => s + 700 / (1 + k * 0.5), 0));
+  },
+  dashthru(c) {
+    glowFor(1.6, c);
+    const z0 = 0;
+    later(() => { swing(1.0, c); const hit = new Set(); task(0.38, u => { const z = z0 + u * 5.6; heroRoot.position.z = z; for (let i = 0; i < 3; i++) puff({ x: rnd(-0.2, 0.2), y: rnd(0.2, 1.7), z }, { x: 0, y: 0, z: -2 }, 0.4, 0.4, c, 0.5, 1);
+      for (const dz of [3.0, 4.6]) if (!hit.has(dz) && z >= dz - 0.4) { hit.add(dz); burstAt(V3(0, 1.2, dz), c, 16, 3.5, 4); numberAt(dz, 58, true); shake = 0.07; } },
+      () => { later(() => { task(0.4, u => { heroRoot.position.z = 5.6 * (1 - u); }, () => { heroRoot.position.z = 0; }); }, 500); }); }, 350);
+  },
+  whirl(c) {
+    glowFor(1.8, c);
+    later(() => { swing(1.2, c); const z0 = 2.2; heroRoot.position.z = z0; task(1.0, u => { heroRoot.rotation.y = u * Math.PI * 4; }, () => { heroRoot.rotation.y = 0; later(() => { heroRoot.position.z = 0; }, 400); });
+      for (let i = 0; i < 4; i++) later(() => { ringGround(heroRoot.position, c, 5 + i, 0.5, 0.07 + i * 0.01); burstAt(V3(0, 1.1, heroRoot.position.z), c, 10, 3, 2); }, i * 220);
+      later(() => { numberAt(3.0, 42); numberAt(4.6, 36); shake = 0.06; }, 500); }, 250);
+  },
+  haste(c) {
+    glowFor(4.0, c); statusAura(c, 4.0);
+    later(() => { for (let i = 0; i < 3; i++) later(() => ringGround(heroRoot.position, c, 5 + i, 0.6, 0.07), i * 180); burstAt(V3(0, 1.0, 0), c, 30, 3, 1, 0.2); FX.spawnDamage({ x: 0, y: 2.2, z: 0 }, 'سرعة ↑', false); }, 400);
+    later(() => FX.spawnDamage({ x: 0, y: 2.2, z: 0 }, 'هجوم ↑', false), 900);
+  },
+  bleed(c) {
+    glowFor(1.2, c); swing(0.6, c);
+    later(() => { burstAt(front(1.2, 1.2), c, 18, 3, 4); numberAt(3.0, 40, false); shake = 0.05; FX.spawnDamage({ x: 0, y: 2.3, z: 3.0 }, 'نزيف', true); }, 330);
+    later(() => FX.spawnDamage({ x: 0, y: 2.6, z: 3.0 }, 'دفاع ↓', false), 800);
+    task(4.0, () => { if (Math.random() < 0.4) puff({ x: rnd(-0.12, 0.12), y: 1.5, z: 3.0 + 0.2 }, { x: 0, y: -0.5, z: 0 }, 0.7, 0.09, 0xc01818, 0.5, 0.4, 3); });
+    for (let i = 0; i < 4; i++) later(() => numberAt(3.0, 12), 1000 + i * 800);
+  },
+};
+let hastePow = 0; function haste(n) { hastePow = n; }
+function statusAura(c, dur) { task(dur, () => { const p = heroRoot.position; for (let i = 0; i < 2; i++) { const a = rnd(0, 6.28); puff({ x: p.x + Math.cos(a) * 0.5, y: rnd(0.1, 1.9), z: p.z + Math.sin(a) * 0.5 }, { x: 0, y: 0.8, z: 0 }, 0.6, 0.16, c, 0.4, 1); } }); }
+function puffN(p, color, life = 1.6) { const q = POOL_N.find(z => !z.live); if (!q) return; q.live = true; q.t = 0; q.life = life; q.v = new THREE.Vector3(rnd(-0.2, 0.2), rnd(0.1, 0.4), rnd(-0.2, 0.2)); q.s.position.set(p.x, p.y, p.z); q.s.material.color.set(color); q.s.visible = true; q.size = rnd(0.9, 1.5); q.s.scale.setScalar(q.size); }
+const POOL_N = []; for (let i = 0; i < 90; i++) { const s = sprite(false); POOL_N.push({ s, live: false }); }
+function vfxUpdateN(dt) { for (const q of POOL_N) if (q.live) { q.t += dt; const u = q.t / q.life; if (u >= 1) { q.live = false; q.s.visible = false; continue; } q.s.position.addScaledVector(q.v, dt); q.s.scale.setScalar(q.size * (1 + u * 0.8)); q.s.material.opacity = 0.55 * Math.sin(u * Math.PI); } }
+
+function cast(i) {
+  if (!ready) return;
+  const H = HEROES[heroIdx], s = H.skills[i];
+  heroRoot.position.set(0, 0, 0); heroRoot.rotation.y = 0;
+  document.getElementById('sdesc').textContent = s.n + ': ' + s.d;
+  play(s.clip, 0.12);
+  FXS[s.fx](s.c);
+}
+
+// ---------------------------------------------------------------- UI + حلقة
+function buildUI() {
+  const bar = document.getElementById('heroes');
+  HEROES.forEach((h, i) => { const b = document.createElement('button'); b.innerHTML = '<b>' + h.name + '</b><small>' + h.role + '</small>'; b.onclick = () => selectHero(i); bar.appendChild(b); });
+}
+buildUI();
+let camClose = false, camFocus = false; let camBase = -Math.PI / 2, camT = 0, camA = camBase, drag = null;
+function tick(dt) {
+  if (MANUAL) { simMs += dt * 1000; for (let i = timers.length - 1; i >= 0; i--) if (timers[i].at <= simMs) { const t = timers.splice(i, 1)[0]; t.fn(); } }
+  if (mixer) mixer.update(dt);
+  camT += dt; camA = camBase + Math.sin(camT * 0.35) * 0.4;
+  const D = camClose ? 3.0 : 4.6; cam.position.set(Math.sin(camA) * D, camClose ? 1.5 : 1.7, Math.cos(camA) * D);
+  cam.lookAt(0, camClose ? 1.15 : 1.0, camClose ? 0.4 : 1.4);
+  FX.update(dt); vfxUpdate(dt); vfxUpdateN(dt);
+  if (glowT > 0) { glowT -= dt; if (glowT <= 0) glow = 0; } else glow = Math.max(0, glow - dt * 2);
+  updateCape(dt); updateTrail(dt);
+  if (camFocus && model) { const hp = handPos('r'); const sg = hp.x >= 0 ? 1 : -1; cam.position.set(hp.x + sg * 1.2, hp.y + 0.1, hp.z + 0.6); cam.lookAt(hp.x, hp.y + 0.15, hp.z + 0.15); }
+  if (shake > 0) { shake = Math.max(0, shake - dt * 0.4); cam.position.x += rnd(-shake, shake); cam.position.y += rnd(-shake, shake); }
+}
+window.ROSTER = { closeup(v) { camClose = v; }, focus(v) { camFocus = v; }, select: selectHero, cast, step(n, dt = 1 / 30) { for (let i = 0; i < n; i++) tick(dt); renderer.render(scene, cam); }, ready: () => ready, count: HEROES.length, heroes: HEROES.map(h => h.name) };
+canvas.addEventListener('pointerdown', e => { drag = e.clientX; });
+addEventListener('pointerup', () => { drag = null; });
+addEventListener('pointermove', e => { if (drag != null) { camBase -= (e.clientX - drag) * 0.01; drag = e.clientX; } });
+function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+const clock = new THREE.Clock();
+if (!MANUAL) renderer.setAnimationLoop(() => { tick(Math.min(0.05, clock.getDelta())); renderer.render(scene, cam); });
+selectHero(0);
