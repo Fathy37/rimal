@@ -380,7 +380,7 @@ function billboard(url, h, tint) {
 function buildProps() {
   const r = rng(0x51A1D3);
   const free = (x, z, min) => {
-    if (Math.hypot(x - px, z - pz) < min + 4) return false;
+    if (Math.hypot(x - px, z - pz) < min + 7) return false;
     for (const p of props) if (Math.hypot(x - p.x, z - p.z) < min + p.r) return false;
     return true;
   };
@@ -424,14 +424,14 @@ function buildProps() {
   };
 
   // ثلاث واحات نخل، كل واحدة مجموعة كثيفة حوالين نقطة
-  const oases = [[18, 22, 5], [44, 48, 6], [55, 27, 4]];
+  const oases = [[26, 30, 5], [46, 50, 6], [58, 28, 4]];
   for (const [ox, oz, n] of oases) {
     for (let i = 0; i < n; i++) {
       const a = r() * Math.PI * 2;
       const d = 1.4 + r() * 4.2;
       const x = ox + Math.cos(a) * d, z = oz + Math.sin(a) * d;
       if (!free(x, z, 1.1)) continue;
-      addPalm(x, z, 5.4 + r() * 3.8);
+      addPalm(x, z, 4.2 + r() * 2.6);
     }
     // صخور صغيرة على حدود الواحة
     for (let i = 0; i < 3; i++) {
@@ -446,7 +446,7 @@ function buildProps() {
   for (let i = 0; i < 7; i++) {
     const x = 6 + r() * (SIZE - 12), z = 6 + r() * (SIZE - 12);
     if (!free(x, z, 1.6)) continue;
-    addPalm(x, z, 4.8 + r() * 3.2);
+    addPalm(x, z, 4.0 + r() * 2.2);
   }
 
   // صخور مبعترة، أحجام متفاوتة
