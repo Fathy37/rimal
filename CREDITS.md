@@ -63,3 +63,6 @@ Three.js r160 (`client-web/vendor/three.module.js`, `GLTFLoader.js`,
   `assets/models/ubc_male.glb`, `ubc_female.glb` (meshopt + WebP compressed).
   Animations from the Universal Animation Library are retargeted at runtime
   (bone-name map in rimal3d.js). Decoder: meshoptimizer `meshopt_decoder.module.js`, **MIT**.
+- **Hero outfit, sword and skill VFX** (rimal3d-anim.js): original, built in code
+  (garment shells cut from the CC0 UBC body mesh, procedural scimitar, soft-particle
+  and trail effects). No third-party assets beyond those listed above.
