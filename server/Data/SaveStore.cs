@@ -174,7 +174,7 @@ public sealed class SaveStore
             int wk = CurrentWeek;
             return _db.Users.Values
                 .Where(u => u.Char != null)
-                .Select(u => (u.Char!.Name, u.Char.Class, u.Char.WeekId == wk ? u.Char.WeekPts : 0))
+                .Select(u => (u.Char!.Name, u.Char.Class, u.Char.WeekId == wk ? u.Char.WeekPts : (u.Char.WeekId == -1 ? u.Char.ArenaPoints : 0)))
                 .Where(r => r.Item3 > 0)
                 .OrderByDescending(r => r.Item3)
                 .ThenBy(r => r.Name)
