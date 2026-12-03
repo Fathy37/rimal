@@ -155,6 +155,8 @@ public sealed class WsSession
                         SpawnPlayer(chr.Value.name, chr.Value.cls, chr.Value.level, chr.Value.xp);
                         Player!.Coins = chr.Value.coins;
                         Player!.ArenaPoints = chr.Value.ap;
+                        Player!.WeekPts = chr.Value.wpts;
+                        Player!.WeekId = chr.Value.wid;
                         foreach (var (id, qty) in chr.Value.inv)
                             Player.Inventory.Add(new Rimal.Server.Game.ItemStack { Id = id, Qty = qty });
                         Send(new { t = "ok", what = "login", hasChar = true });
@@ -183,6 +185,17 @@ public sealed class WsSession
                     SpawnPlayer(name, CharClasses.Names[(int)cls], 1, 0);
                     Send(new { t = "ok", what = "create_char" });
                     EnterWorld();
+                    break;
+                }
+            case "arena_top":
+                {
+                    if (Player == null)
+                    {
+                        Send(new { t = "error", msg = "Enter the game first." });
+                        break;
+                    }
+                    var top = _store.GetTopArena(10);
+                    Send(new { t = "arena_top", rows = top.Select(r => new { n = r.name, c = r.cls, pts = r.ap }).ToArray() });
                     break;
                 }
         }
@@ -215,7 +228,7 @@ public sealed class WsSession
     private void PersistChar()
     {
         if (Account != null && Player != null)
-            _store.SaveChar(Account, Player.Level, Player.Xp, Player.Coins, Player.ArenaPoints,
+            _store.SaveChar(Account, Player.Level, Player.Xp, Player.Coins, Player.ArenaPoints, Player.WeekPts, Player.WeekId,
                 Player.Inventory.Select(s => (s.Id, s.Qty)).ToList());
     }
 

@@ -294,6 +294,9 @@ public sealed class World
         if (winner != null)
         {
             winner.Player!.ArenaPoints += ArenaWinPoints;
+            int wk = Rimal.Server.Data.SaveStore.CurrentWeek;
+            if (winner.Player!.WeekId != wk) { winner.Player!.WeekId = wk; winner.Player!.WeekPts = 0; }
+            winner.Player!.WeekPts += ArenaWinPoints;
             winner.PersistProgress();
             Broadcast(new { t = "ev", k = "arena_end", w = winner.Player!.Name, l = loser?.Player!.Name ?? "", pts = winner.Player!.ArenaPoints });
         }

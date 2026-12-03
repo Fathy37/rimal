@@ -25,6 +25,8 @@ public sealed class SaveStore
         public int Xp { get; set; } = 0;
         public int Coins { get; set; } = 0;
         public int ArenaPoints { get; set; } = 0;
+        public int WeekPts { get; set; } = 0;
+        public int WeekId { get; set; } = -1;
         public List<ItemRecord> Inv { get; set; } = new();
     }
 
@@ -108,13 +110,15 @@ public sealed class SaveStore
     }
 
     /// <summary>Returns null when the account has no character yet.</summary>
-    public (string name, string cls, int level, int xp, int coins, int ap, List<(string id, int qty)> inv)? GetChar(string user)
+    public static int CurrentWeek => (int)((DateTime.UtcNow - new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalDays / 7);
+
+    public (string name, string cls, int level, int xp, int coins, int ap, int wpts, int wid, List<(string id, int qty)> inv)? GetChar(string user)
     {
         lock (_gate)
         {
             var c = _db.Users[user].Char;
             if (c == null) return null;
-            return (c.Name, c.Class, c.Level, c.Xp, c.Coins, c.ArenaPoints, c.Inv.Select(i => (i.Id, i.Qty)).ToList());
+            return (c.Name, c.Class, c.Level, c.Xp, c.Coins, c.ArenaPoints, c.WeekPts, c.WeekId, c.Inv.Select(i => (i.Id, i.Qty)).ToList());
         }
     }
 
@@ -145,7 +149,7 @@ public sealed class SaveStore
         }
     }
 
-    public void SaveChar(string user, int level, int xp, int coins, int ap, List<(string id, int qty)> inv)
+    public void SaveChar(string user, int level, int xp, int coins, int ap, int wpts, int wid, List<(string id, int qty)> inv)
     {
         lock (_gate)
         {
@@ -155,8 +159,27 @@ public sealed class SaveStore
             c.Xp = xp;
             c.Coins = coins;
             c.ArenaPoints = ap;
+            c.WeekPts = wpts;
+            c.WeekId = wid;
             c.Inv = inv.Select(i => new ItemRecord { Id = i.id, Qty = i.qty }).ToList();
             Save();
+        }
+    }
+
+    /// <summary>Top characters by this week's arena points (weekly leaderboard).</summary>
+    public List<(string name, string cls, int ap)> GetTopArena(int n)
+    {
+        lock (_gate)
+        {
+            int wk = CurrentWeek;
+            return _db.Users.Values
+                .Where(u => u.Char != null)
+                .Select(u => (u.Char!.Name, u.Char.Class, u.Char.WeekId == wk ? u.Char.WeekPts : 0))
+                .Where(r => r.Item3 > 0)
+                .OrderByDescending(r => r.Item3)
+                .ThenBy(r => r.Name)
+                .Take(n)
+                .ToList();
         }
     }
 

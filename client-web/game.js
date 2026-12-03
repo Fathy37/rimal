@@ -145,6 +145,9 @@ function onMsg(m) {
       invItems = m.items || [];
       renderInv();
       break;
+    case 'arena_top':
+      renderTop(m.rows || []);
+      break;
     case 'ev': {
       const me = players.find(p => p.id === you);
       if (m.k === 'hit' || m.k === 'skill') {
@@ -260,7 +263,25 @@ function updateHud() {
   if (me) $('hud-hp').textContent = `❤ ${me.hp}/${me.mhp}`;
   $('hud-xp').textContent = `خبرة ${myXp}/${myNext}`;
   $('hud-coins').textContent = `🪙 ${myCoins}`;
-  $('hud-ap').textContent = myArenaPts > 0 ? `أرينا ${myArenaPts}` : '';
+  $('hud-ap').textContent = `أرينا ${myArenaPts}`;
+}
+
+function renderTop(rows) {
+  const el = $('top-list');
+  el.innerHTML = '';
+  if (!rows.length) {
+    const d = document.createElement('div');
+    d.className = 'top-row';
+    d.textContent = 'لسه مفيش نقاط — العبوا ماتشات أرينا!';
+    el.appendChild(d);
+  }
+  rows.forEach((r, i) => {
+    const d = document.createElement('div');
+    d.className = 'top-row' + (r.n === myName ? ' me' : '');
+    d.textContent = `${i + 1}. ${r.n} — ${CLASS_AR[r.c] || r.c} — ${r.pts} نقطة`;
+    el.appendChild(d);
+  });
+  $('top-panel').classList.remove('hidden');
 }
 
 function syncArenaBtn() {
@@ -446,6 +467,12 @@ cv.addEventListener('pointerdown', e => {
 $('btn-attack').addEventListener('pointerdown', e => { e.preventDefault(); doAttack(); });
 $('btn-auto').addEventListener('pointerdown', e => { e.preventDefault(); setAuto(!auto); });
 $('btn-arena').addEventListener('pointerdown', e => { e.preventDefault(); send({ t: 'arena' }); });
+$('hud-ap').addEventListener('pointerdown', e => {
+  e.preventDefault();
+  const p = $('top-panel');
+  if (!p.classList.contains('hidden')) { p.classList.add('hidden'); return; }
+  send({ t: 'arena_top' });
+});
 $('btn-skill').addEventListener('pointerdown', e => { e.preventDefault(); doSkill(); });
 $('btn-inv').addEventListener('pointerdown', e => { e.preventDefault(); toggleInv(); });
 $('btn-chat').addEventListener('pointerdown', e => { e.preventDefault(); toggleChat(); });

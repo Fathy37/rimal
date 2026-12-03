@@ -40,9 +40,11 @@ html, body { height: 100%; background: #1a1611; color: #efe6d5; font-family: Tah
 #hud-name { font-weight: bold; color: #e8b64c; white-space: nowrap; }
 #hud-row { display: flex; gap: 14px; white-space: nowrap; }
 #log {
-  position: fixed; bottom: 150px; right: 8px; width: 300px; max-width: 70vw; max-height: 130px;
-  overflow: hidden; font-size: 13px; color: #efe6d5; text-shadow: 0 1px 2px #000;
-  display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; z-index: 5;
+  position: fixed; bottom: 150px; right: 8px; width: 300px; max-width: 70vw; max-height: 150px;
+  overflow: hidden; font-size: 14px; line-height: 1.55; color: #f5edda;
+  background: rgba(20,14,6,.72); border: 1px solid rgba(74,61,42,.8); border-radius: 10px;
+  padding: 7px 10px;
+  display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; z-index: 5;
   pointer-events: none;
 }
 #log .sys { color: #e8b64c; }
@@ -121,3 +123,12 @@ body.touch #log { bottom: 170px; }
 #inv-class { color: #a99a7e; font-size: 13px; }
 #create { width: min(600px, 94vw) !important; }
 #btn-arena.on { background: rgba(232,182,76,.85) !important; color: #241c0c !important; }
+#hud-ap { cursor: pointer; color: #e8b64c; }
+#top-panel {
+  position: fixed; top: 60px; left: 8px; width: 240px; max-height: 60vh; overflow: auto;
+  background: rgba(26,22,17,.95); border: 1px solid #4a3d2a; border-radius: 10px;
+  padding: 12px; z-index: 7;
+}
+#top-panel h3 { color: #e8b64c; margin-bottom: 8px; }
+.top-row { padding: 4px 2px; border-bottom: 1px solid #2e2618; font-size: 14px; color: #efe6d5; }
+.top-row.me { color: #e8b64c; font-weight: bold; }
