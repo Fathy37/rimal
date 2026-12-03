@@ -135,7 +135,8 @@ body.touch #log { bottom: 170px; }
 
 /* ---- stage 3: painted UI skin ---- */
 html { background: #14100a url('assets/art/login_bg.webp') center center / cover no-repeat; }
-html.in-game, html.in-game body { background: #14100a; }
+body { background: transparent !important; }
+html.in-game, html.in-game body { background: #14100a !important; }
 body.in-game { background: #14100a; }
 .panel {
   background: rgba(24, 17, 9, .82); border: 1px solid #6b563a;
