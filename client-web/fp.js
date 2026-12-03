@@ -127,6 +127,7 @@ export function init(w) {
       if (score > bestScore) { bestScore = score; tombAt = { x, y }; }
     }
   }
+  world.tombAt = tombAt;
   for (let y = 0; y < w.h; y++) {
     const row = w.rows[y] || '';
     for (let x = 0; x < w.w; x++) {
@@ -215,7 +216,11 @@ export function update(st) {
   const now = performance.now();
 
   // smooth follow so tile-by-tile server steps read as walking, not teleporting
-  const tx = me.x + 0.5, ty = groundH(me.x, me.y) + 1.55, tz = me.y + 0.5;
+  // ?camtomb=1 parks the camera in front of the tomb entrance (screenshot helper)
+  const dbgTomb = location.search.indexOf('camtomb') >= 0 && world.tombAt;
+  const tx = dbgTomb ? world.tombAt.x + 0.5 : me.x + 0.5;
+  const tz = dbgTomb ? world.tombAt.y + 7 : me.y + 0.5;
+  const ty = groundH(tx - 0.5, tz - 0.5) + 1.55;
   if (cam.position.distanceTo(new THREE.Vector3(tx, ty, tz)) > 12) cam.position.set(tx, ty, tz);
   else {
     cam.position.x += (tx - cam.position.x) * 0.22;
