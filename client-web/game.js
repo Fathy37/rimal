@@ -282,8 +282,14 @@ function isMoving(key) {
 function updateHud() {
   const me = players.find(p => p.id === you);
   $('hud-name').textContent = myName ? `${myName} — ${CLASS_AR[myClass] || ''} — مستوى ${myLevel}` : '';
-  if (me) $('hud-hp').textContent = `❤ ${me.hp}/${me.mhp}`;
-  $('hud-xp').textContent = `خبرة ${myXp}/${myNext}`;
+  if (me) {
+    $('hud-hp').textContent = `${me.hp}/${me.mhp}`;
+    const hf = $('hpfill');
+    if (hf) hf.style.width = Math.max(0, Math.min(100, (me.hp / me.mhp) * 100)) + '%';
+  }
+  $('hud-xp').textContent = `${myXp}/${myNext}`;
+  const xf = $('xpfill');
+  if (xf) xf.style.width = (myNext ? Math.max(0, Math.min(100, (myXp / myNext) * 100)) : 0) + '%';
   $('hud-coins').textContent = `🪙 ${myCoins}`;
   $('hud-ap').textContent = `أرينا ${myArenaPts}`;
 }
@@ -687,6 +693,7 @@ function buildGround() {
   const artT = (theme.art && theme.art.tiles) || {};
   const imgSand = images[artT.sand], imgDunes = images[artT.dunes];
   const imgWater = images[artT.water], imgRuins = images[artT.ruins];
+  const imgTomb = images[artT.tomb];
   const painted = !!imgSand;
   const lg = g.createLinearGradient(ground.width, 0, 0, ground.height);
   lg.addColorStop(0, '#eec480');
@@ -720,7 +727,11 @@ function buildGround() {
           if (imgWater) g.drawImage(imgWater, sx, sy, 128, 128, px, py, t, t);
           waterTiles.push({ x, y });
         } else if (ch === 'R') {
-          const ri = imgRuins || imgSand;
+          let rocks = 0;
+          for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+            if (((map.rows[y + dy] || '')[x + dx] || '.') === 'R') rocks++;
+          }
+          const ri = (rocks >= 4 && imgTomb) ? imgTomb : (imgRuins || imgSand);
           g.drawImage(ri, sx, sy, 128, 128, px, py, t, t);
           paintRock(g, px, py, t, h);
         } else {

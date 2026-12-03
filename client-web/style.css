@@ -164,3 +164,15 @@ body.fp #touch-btns, body.fp #joy { z-index: 60 !important; }
   font-size: 12px; background: rgba(0,0,0,.45); padding: 3px 7px; border-radius: 7px; }
 body.fp #cv, body.fp #ground-wrap { display: none !important; }
 body.fp #fp-fps { display: block; }
+
+/* ---- painted HUD bars ---- */
+#hud-bars { display: flex; flex-direction: column; gap: 3px; margin: 3px 0; }
+.hud-bar { position: relative; width: 186px; height: 21px;
+  background: center / 100% 100% no-repeat; display: flex; align-items: center; justify-content: center; }
+.hud-bar.hp { background-image: url('assets/art/ui_bar_health.webp'); }
+.hud-bar.xp { background-image: url('assets/art/ui_bar_mana.webp'); }
+.hud-bar i { position: absolute; left: 10px; top: 6px; bottom: 6px; width: 0%;
+  border-radius: 4px; transition: width .25s linear; pointer-events: none; }
+.hud-bar.hp i { background: linear-gradient(180deg, #e05c4a, #9b2c1e); }
+.hud-bar.xp i { background: linear-gradient(180deg, #5aa8e0, #245f9b); }
+.hud-bar span { position: relative; font-size: 11px; color: #ffeccd; text-shadow: 0 1px 2px #000; font-weight: bold; }

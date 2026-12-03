@@ -7,6 +7,7 @@ let renderer = null, scene = null, cam = null, canvas = null;
 let ready = false, shown = false;
 let world = null;
 let yaw = 0, pitch = -0.04;
+const bills = [];
 let last = new Map();          // entity key -> {x, y} for facing
 const ents = new Map();        // key -> {mesh, tex, kind, id}
 const texCache = new Map();
@@ -40,14 +41,17 @@ export function init(w) {
 
   const sand = tex(w.art.tiles.sand);
   sand.wrapS = sand.wrapT = THREE.RepeatWrapping;
-  sand.repeat.set(w.w / 3, w.h / 3);
+  sand.repeat.set((w.w + 180) / 3, (w.h + 180) / 3);
 
-  const geo = new THREE.PlaneGeometry(w.w, w.h, Math.min(w.w * 2, 160), Math.min(w.h * 2, 160));
+  // terrain runs past the map edges so the world doesn't end in a visible line
+  const PAD = 90;
+  const gw = w.w + PAD * 2, gh = w.h + PAD * 2;
+  const geo = new THREE.PlaneGeometry(gw, gh, 140, 140);
   geo.rotateX(-Math.PI / 2);
   const p = geo.attributes.position;
   for (let i = 0; i < p.count; i++) {
-    const gx = p.getX(i) + w.w / 2, gz = p.getZ(i) + w.h / 2;
-    p.setY(i, groundH(gx, gz));
+    const gx = p.getX(i) + gw / 2, gz = p.getZ(i) + gh / 2;
+    p.setY(i, groundH(gx - PAD, gz - PAD));
   }
   geo.computeVertexNormals();
   const ground = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: sand, color: 0xf3cd97 }));
@@ -92,37 +96,49 @@ export function init(w) {
   sunSprite.position.set(w.w * 0.25, 26, -140);
   scene.add(sunSprite);
 
-  // obstacles: rocks from the painted stone tile, palms as simple trunk+fronds
-  const rockTex = tex(w.art.tiles.ruins);
-  rockTex.wrapS = rockTex.wrapT = THREE.RepeatWrapping;
-  const rockMat = new THREE.MeshLambertMaterial({ map: rockTex, color: 0xe0d2b8 });
-  const trunkMat = new THREE.MeshLambertMaterial({ color: 0x6d4b27 });
-  const leafMat = new THREE.MeshLambertMaterial({ color: 0x3f7a2e });
-  const rockGeo = new THREE.BoxGeometry(0.92, 0.8, 0.92);
+  // obstacles as painted billboards (front view, pivot on the bottom edge)
+  const billTex = {
+    palm: 'assets/art/billboard_palm.webp',
+    rock: 'assets/art/billboard_rock.webp',
+    tomb: 'assets/art/billboard_tomb.webp',
+  };
+  const makeBill = (url, h) => {
+    const t = new THREE.TextureLoader().load(url);
+    t.colorSpace = THREE.SRGBColorSpace;
+    const geo = new THREE.PlaneGeometry(h, h);
+    geo.translate(0, h / 2, 0);
+    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+      map: t, transparent: true, alphaTest: 0.25, side: THREE.DoubleSide,
+    }));
+    bills.push(m);
+    scene.add(m);
+    return m;
+  };
+  let tombAt = null, bestScore = 0;
+  for (let y = 1; y < w.h - 1; y++) {
+    const row = w.rows[y] || '';
+    for (let x = 1; x < w.w - 1; x++) {
+      if (row[x] !== 'R') continue;
+      let n = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (((w.rows[y + dy] || '')[x + dx] || '.') === 'R') n++;
+      }
+      const score = n * 10 - (Math.abs(x - w.w / 2) + Math.abs(y - w.h / 2)) * 0.15;
+      if (score > bestScore) { bestScore = score; tombAt = { x, y }; }
+    }
+  }
   for (let y = 0; y < w.h; y++) {
     const row = w.rows[y] || '';
     for (let x = 0; x < w.w; x++) {
       const ch = row[x];
-      if (ch === 'R') {
-        const m = new THREE.Mesh(rockGeo, rockMat);
-        m.position.set(x + 0.5, groundH(x, y) + 0.36, y + 0.5);
-        m.rotation.y = (x * 7 + y * 3) % 6;
-        scene.add(m);
-      } else if (ch === 'T') {
-        const g = new THREE.Group();
-        const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.14, 1.7, 6), trunkMat);
-        tr.position.y = 0.85;
-        g.add(tr);
-        for (let k = 0; k < 5; k++) {
-          const a = k * 1.2566;
-          const fr = new THREE.Mesh(new THREE.ConeGeometry(0.6, 0.42, 5), leafMat);
-          fr.position.set(Math.cos(a) * 0.38, 1.75, Math.sin(a) * 0.38);
-          fr.rotation.z = Math.cos(a) * 0.55;
-          fr.rotation.x = -Math.sin(a) * 0.55;
-          g.add(fr);
+      if (ch === 'T') {
+        makeBill(billTex.palm, 2.5 + ((x * 7 + y * 3) % 5) * 0.12).position.set(x + 0.5, groundH(x, y), y + 0.5);
+      } else if (ch === 'R') {
+        if (tombAt && tombAt.x === x && tombAt.y === y) {
+          makeBill(billTex.tomb, 3.4).position.set(x + 0.5, groundH(x, y), y + 0.5);
+        } else {
+          makeBill(billTex.rock, 0.95 + ((x * 5 + y * 11) % 4) * 0.1).position.set(x + 0.5, groundH(x, y), y + 0.5);
         }
-        g.position.set(x + 0.5, groundH(x, y), y + 0.5);
-        scene.add(g);
       }
     }
   }
@@ -246,6 +262,7 @@ export function update(st) {
     drawEntity(k, 'm', m.id, spec.img, m.x, m.y, 1.35 * (spec.scale || 1), mv);
   }
   for (const [k, e] of ents) if (!seen.has(k)) e.mesh.visible = false;
+  for (const b of bills) b.quaternion.copy(cam.quaternion);
 
   // cheap distance fade so far billboards don't clutter the horizon
   renderer.render(scene, cam);

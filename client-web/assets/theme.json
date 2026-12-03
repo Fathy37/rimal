@@ -117,7 +117,8 @@
       "sand": "assets/art/tile_sand.webp",
       "dunes": "assets/art/tile_dunes.webp",
       "water": "assets/art/tile_water.webp",
-      "ruins": "assets/art/tile_ruins.webp"
+      "ruins": "assets/art/tile_ruins.webp",
+      "tomb": "assets/art/tile_tomb.webp"
     },
     "players": {
       "Blade": "assets/art/blade.webp",
