@@ -209,3 +209,18 @@ body.fp #fp-fps { display: block; }
   .classes .cls .info { padding: 10px 10px 14px; align-items: center; }
   .classes .cls .chips { justify-content: center; }
 }
+
+/* small screens: keep all three classes visible without scrolling */
+@media (max-width: 639px) {
+  #create { margin-top: 4vh; padding: 18px 14px 14px; max-height: 94vh; overflow-y: auto; }
+  #create h1 { font-size: 24px; }
+  #create .sub { font-size: 12px; margin-top: -4px; }
+  #create input { padding: 10px; font-size: 14px; }
+  .classes { gap: 8px; margin-top: 2px; }
+  .classes .cls { gap: 10px; }
+  .classes .cls .pic { flex: 0 0 84px; }
+  .classes .cls .info { padding: 8px 10px 8px 2px; }
+  .classes .cls b { font-size: 16px; }
+  .classes .cls small.role { font-size: 11px; }
+  .classes .cls .chips em { font-size: 10px; padding: 1px 6px; }
+}
