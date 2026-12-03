@@ -93,14 +93,26 @@ function init() {
     loadGLB('assets/models/palm.glb').then(g => {
       palmProto = g.scene;
       tintModel(palmProto, m => {
-        if (/leaf/i.test(m.name)) m.color = new THREE.Color(0x6f8b3e);
-        else m.color = new THREE.Color(0xa8834f);
+        if (/leaf/i.test(m.name)) m.color = new THREE.Color(0x74853f);
+        else m.color = new THREE.Color(0xa3835a);
         m.roughness = 0.95; m.metalness = 0;
       });
     }),
     loadGLB('assets/models/rock.glb').then(g => {
       rockProto = g.scene;
       tintModel(rockProto, m => { m.color = new THREE.Color(0xb89670); m.roughness = 0.98; m.metalness = 0; });
+    }),
+    loadGLB('assets/models/boulder.glb').then(g => {
+      boulderProto = g.scene;
+      tintModel(boulderProto, m => { m.color = new THREE.Color(0xa98d68); m.roughness = 0.97; m.metalness = 0; });
+    }),
+    loadGLB('assets/models/dead_tree.glb').then(g => {
+      treeProto = g.scene;
+      tintModel(treeProto, m => { m.color = new THREE.Color(0x8a6f4e); m.roughness = 0.95; m.metalness = 0; });
+    }),
+    loadGLB('assets/models/skull.glb').then(g => {
+      skullProto = g.scene;
+      tintModel(skullProto, m => { m.color = new THREE.Color(0xd9cdb4); m.roughness = 0.9; m.metalness = 0; });
     }),
   ]).then(() => { clearProps(); buildProps(); console.log('props: models ready'); })
     .catch(e => console.warn('model load failed', e));
@@ -288,7 +300,7 @@ function buildTerrain() {
 // ---- موديلات 3D حقيقية (glTF/GLB، CC0) -------------------------------------
 
 const gltfLoader = new GLTFLoader();
-let palmProto = null, rockProto = null;
+let palmProto = null, rockProto = null, boulderProto = null, treeProto = null, skullProto = null;
 let hero = null;                       // {root, mixer, clips, yaw, action}
 
 function tintModel(root, fn) {
@@ -370,65 +382,109 @@ function billboard(url, h) {
 function buildProps() {
   const r = rng(0x51A1D3);
   const free = (x, z, min) => {
-    if (Math.hypot(x - px, z - pz) < min + 3) return false;
+    if (Math.hypot(x - px, z - pz) < min + 4) return false;
     for (const p of props) if (Math.hypot(x - p.x, z - p.z) < min + p.r) return false;
     return true;
   };
 
-  // مجموعات نخل
-  for (let c = 0; c < 6; c++) {
-    const cx = 8 + r() * (SIZE - 16), cz = 8 + r() * (SIZE - 16);
-    const n = 2 + Math.floor(r() * 4);
-    for (let i = 0; i < n; i++) {
-      const x = cx + (r() - 0.5) * 5, z = cz + (r() - 0.5) * 5;
-      if (!free(x, z, 1.4)) continue;
-      const h = 4.2 + r() * 2.2;
-      if (palmProto) {
-        const p = instance(palmProto, h, r() * Math.PI * 2);
-        p.position.set(x, terrainH(x, z) - 0.08, z);
-        p.userData.prop = true;
-        scene.add(p);
-      } else {
-        billboard(BILL.palm, h).position.set(x, terrainH(x, z), z);
-      }
-      props.push({ x, z, r: 0.7 });
+  const addPalm = (x, z, h) => {
+    const rot = r() * Math.PI * 2;
+    if (palmProto) {
+      const p = instance(palmProto, h, rot);
+      p.position.set(x, terrainH(x, z) - 0.1, z);
+      p.userData.prop = true;
+      scene.add(p);
+    } else {
+      billboard(BILL.palm, h).position.set(x, terrainH(x, z), z);
     }
-  }
+    props.push({ x, z, r: 0.5 });
+  };
 
-  // صخور مبعترة
-  for (let i = 0; i < 34; i++) {
-    const x = 4 + r() * (SIZE - 8), z = 4 + r() * (SIZE - 8);
-    if (!free(x, z, 0.9)) continue;
-    const w = 1.1 + r() * 2.2;
-    if (rockProto) {
-      const m = instance(rockProto, w, r() * Math.PI * 2, true);
-      m.position.set(x, terrainH(x, z) - 0.12, z);
+  const addRock = (x, z, w) => {
+    const proto = boulderProto || rockProto;
+    if (proto) {
+      const m = instance(proto, w, r() * Math.PI * 2, true);
+      m.position.set(x, terrainH(x, z) - 0.16, z);
       m.userData.prop = true;
       scene.add(m);
     } else {
       billboard(BILL.rock, w * 0.7).position.set(x, terrainH(x, z) - 0.05, z);
     }
-    props.push({ x, z, r: 0.45 + w * 0.2 });
+    props.push({ x, z, r: 0.35 + w * 0.22 });
+  };
+
+  const addTree = (x, z, h) => {
+    if (!treeProto) return;
+    const m = instance(treeProto, h, r() * Math.PI * 2);
+    m.position.set(x, terrainH(x, z) - 0.1, z);
+    m.userData.prop = true;
+    scene.add(m);
+    props.push({ x, z, r: 0.45 });
+  };
+
+  const addSkull = (x, z, sz) => {
+    if (!skullProto) return;
+    const m = instance(skullProto, sz, r() * Math.PI * 2, true);
+    m.position.set(x, terrainH(x, z) + 0.02, z);
+    m.userData.prop = true;
+    scene.add(m);
+  };
+
+  // ثلاث واحات نخل، كل واحدة مجموعة كثيفة حوالين نقطة
+  const oases = [[18, 22, 5], [44, 48, 6], [55, 27, 4]];
+  for (const [ox, oz, n] of oases) {
+    for (let i = 0; i < n; i++) {
+      const a = r() * Math.PI * 2;
+      const d = 1.4 + r() * 4.2;
+      const x = ox + Math.cos(a) * d, z = oz + Math.sin(a) * d;
+      if (!free(x, z, 1.1)) continue;
+      addPalm(x, z, 5.0 + r() * 3.0);
+    }
+    // صخور صغيرة على حدود الواحة
+    for (let i = 0; i < 3; i++) {
+      const a = r() * Math.PI * 2, d = 5 + r() * 3;
+      const x = ox + Math.cos(a) * d, z = oz + Math.sin(a) * d;
+      if (!free(x, z, 1.2)) continue;
+      addRock(x, z, 0.7 + r() * 1.1);
+    }
   }
 
-  // مدخل المقبرة: مجموعة صخور حواليها + الباب المرسوم
+  // نخل مفرد بعيد
+  for (let i = 0; i < 7; i++) {
+    const x = 6 + r() * (SIZE - 12), z = 6 + r() * (SIZE - 12);
+    if (!free(x, z, 1.6)) continue;
+    addPalm(x, z, 4.6 + r() * 2.6);
+  }
+
+  // صخور مبعترة، أحجام متفاوتة
+  for (let i = 0; i < 26; i++) {
+    const x = 4 + r() * (SIZE - 8), z = 4 + r() * (SIZE - 8);
+    if (!free(x, z, 1.0)) continue;
+    addRock(x, z, 0.6 + r() * 2.4);
+  }
+
+  // شجر ميت في الأماكن الناشفة
+  for (let i = 0; i < 8; i++) {
+    const x = 6 + r() * (SIZE - 12), z = 6 + r() * (SIZE - 12);
+    if (!free(x, z, 1.2)) continue;
+    addTree(x, z, 2.8 + r() * 1.6);
+  }
+
+  // مدخل المقبرة: حلقة صخور كبيرة + الباب
   const tx = SIZE - 16, tz = 15;
   for (let i = 0; i < 7; i++) {
     const a = (i / 7) * Math.PI * 2;
-    const x = tx + Math.cos(a) * 2.6, z = tz + Math.sin(a) * 2.6;
-    const rw = 2.0 + r() * 1.6;
-    if (rockProto) {
-      const m = instance(rockProto, rw, r() * Math.PI * 2, true);
-      m.position.set(x, terrainH(x, z) - 0.12, z);
-      m.userData.prop = true;
-      scene.add(m);
-    } else {
-      billboard(BILL.rock, rw * 0.7).position.set(x, terrainH(x, z) - 0.05, z);
-    }
-    props.push({ x, z, r: 0.6 + rw * 0.15 });
+    const x = tx + Math.cos(a) * 3.0, z = tz + Math.sin(a) * 3.0;
+    addRock(x, z, 1.6 + r() * 1.2);
   }
   billboard(BILL.tomb, 4.2).position.set(tx, terrainH(tx, tz) - 0.1, tz);
   props.push({ x: tx, z: tz, r: 1.1 });
+
+  // جماجم حوالين المقبرة وحوالين الصخور
+  for (let i = 0; i < 12; i++) {
+    const a = r() * Math.PI * 2, d = 3 + r() * 9;
+    addSkull(tx + Math.cos(a) * d, tz + Math.sin(a) * d, 0.22 + r() * 0.16);
+  }
 }
 
 // ---- اللاعب ----------------------------------------------------------------
