@@ -799,6 +799,10 @@ function drawWaterShimmer(ox, oy, cols, rows, t) {
 function draw() {
   requestAnimationFrame(draw);
   if (!map || !theme || $('game').classList.contains('hidden')) return;
+  if (window.FP && window.FP.active()) {
+    window.FP.update({ players, mobs, drops, you, art: theme.art, lastPos });
+    return;
+  }
   const t = theme.tileSize;
   const { ox, oy } = camera();
   const cols = cv.width / t, rows = cv.height / t;
@@ -1028,5 +1032,27 @@ function loadImages() {
   initAudio();
   await loadImages();
   connect();
-  requestAnimationFrame(draw);
+  
+// ---- view toggle: top-down <-> first person (same world, same server logic) ----
+let fpPromise = null;
+function ensureFP() {
+  if (window.FP) return Promise.resolve(window.FP);
+  if (!fpPromise) fpPromise = import('./fp.js').then(() => window.FP);
+  return fpPromise;
+}
+function toggleView() {
+  if (!map || !theme) return;
+  if (window.FP && window.FP.active()) { window.FP.hide(); return; }
+  log('بنجهز منظور الشخص الأول...');
+  ensureFP().then(FP => {
+    if (!FP) return;
+    if (!FP.ready()) FP.init({ rows: map.rows, w: map.w, h: map.h, art: theme.art, tile: theme.tileSize, drops: theme.drops });
+    FP.show();
+  }).catch(err => log('تعذر فتح منظور الشخص الأول'));
+}
+const viewBtn = document.getElementById('btn-view');
+if (viewBtn) viewBtn.addEventListener('click', toggleView);
+window.addEventListener('keydown', e => { if (e.code === 'KeyV') toggleView(); });
+
+requestAnimationFrame(draw);
 })();
