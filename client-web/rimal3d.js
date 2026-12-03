@@ -61,7 +61,8 @@ const lastMove = { x: 0, z: 1 };
 
 function init() {
   canvas = document.getElementById('c3d');
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  const isTouch = matchMedia('(pointer: coarse)').matches;
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: !isTouch, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
@@ -236,7 +237,7 @@ function buildSky() {
 
 function buildTerrain() {
   const span = SIZE * 2;                 // الرملة بتكمل بره حدود الخريطة والفوج بيغطي الطرف
-  const geo = new THREE.PlaneGeometry(span, span, 168, 168);
+  const geo = new THREE.PlaneGeometry(span, span, 96, 96);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
@@ -335,14 +336,27 @@ const BILL = {
 };
 const billboards = [];                  // تلف مع الكاميرا
 
+const billTexCache = new Map();
+const billMatCache = new Map();
+const unitPlane = new THREE.PlaneGeometry(1, 1);
+unitPlane.translate(0, 0.5, 0);          // القاعدة على الأرض، الحجم من الـ scale
+
 function billboard(url, h) {
-  const t = new THREE.TextureLoader().load(url);
-  t.colorSpace = THREE.SRGBColorSpace;
-  const geo = new THREE.PlaneGeometry(h, h);
-  geo.translate(0, h / 2, 0);           // القاعدة على الأرض
-  const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
-    map: t, transparent: true, alphaTest: 0.22, side: THREE.DoubleSide,
-  }));
+  let t = billTexCache.get(url);
+  if (!t) {
+    t = new THREE.TextureLoader().load(url);
+    t.colorSpace = THREE.SRGBColorSpace;
+    billTexCache.set(url, t);
+  }
+  let mat = billMatCache.get(url);
+  if (!mat) {
+    mat = new THREE.MeshBasicMaterial({
+      map: t, transparent: true, alphaTest: 0.22, side: THREE.DoubleSide,
+    });
+    billMatCache.set(url, mat);
+  }
+  const m = new THREE.Mesh(unitPlane, mat);
+  m.scale.set(h, h, 1);
   // ظل حقيقي على الرمل: العمق بيتحسب من شفافية الصورة
   m.customDepthMaterial = new THREE.MeshDepthMaterial({
     depthPacking: THREE.RGBADepthPacking, map: t, alphaTest: 0.45,
@@ -446,18 +460,23 @@ function sprite(h, url) {
   return { mesh, tex };
 }
 
+let blobTex = null, blobMat = null;
+const blobGeo = new THREE.PlaneGeometry(1, 1);
+
 function shadowBlob(size) {
-  const cv = document.createElement('canvas');
-  cv.width = cv.height = 128;
-  const g = cv.getContext('2d');
-  const rg = g.createRadialGradient(64, 64, 4, 64, 64, 64);
-  rg.addColorStop(0, 'rgba(90,55,20,.42)');
-  rg.addColorStop(1, 'rgba(90,55,20,0)');
-  g.fillStyle = rg; g.fillRect(0, 0, 128, 128);
-  const m = new THREE.Mesh(
-    new THREE.PlaneGeometry(size, size),
-    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false }),
-  );
+  if (!blobTex) {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 128;
+    const g = cv.getContext('2d');
+    const rg = g.createRadialGradient(64, 64, 4, 64, 64, 64);
+    rg.addColorStop(0, 'rgba(90,55,20,.42)');
+    rg.addColorStop(1, 'rgba(90,55,20,0)');
+    g.fillStyle = rg; g.fillRect(0, 0, 128, 128);
+    blobTex = new THREE.CanvasTexture(cv);
+    blobMat = new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false });
+  }
+  const m = new THREE.Mesh(blobGeo, blobMat);
+  m.scale.set(size, size, 1);
   m.rotation.x = -Math.PI / 2;
   return m;
 }
@@ -806,4 +825,8 @@ buildIntro();
 const q = new URLSearchParams(location.search);
 if (q.get('cls') && CLS[q.get('cls')]) chosen = q.get('cls');
 if (q.get('play') === '1') start();
-window.RIMAL3D = { start, setClass, get playing() { return playing; } };
+window.RIMAL3D = {
+  start, setClass,
+  get playing() { return playing; },
+  info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; },
+};
