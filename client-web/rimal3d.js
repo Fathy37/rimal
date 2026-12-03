@@ -3,6 +3,7 @@
 // الميلستون الأول: اللاعب يمشي في خريطة صغيرة بكاميرا 3D، بنفس أصولنا وأجوائنا.
 import * as THREE from './vendor/three.module.js';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
+import { MeshoptDecoder } from './vendor/meshopt_decoder.module.js';
 
 const CLS = {
   Blade:  { label: 'السيّاف', role: 'قريب وضربه قوي', img: 'assets/art/blade.webp',  portrait: 'assets/portraits/sayyaf.jpg' },
@@ -133,41 +134,85 @@ function init() {
   loadHero();
 }
 
-// ---- الشخصية المتحركة -------------------------------------------------------
+// ---- الشخصية المتحركة (Quaternius Universal Base Characters CC0) ------------
+
+// خرائط أسماء العظام: مكتبة الأنيميشن (rigify DEF-*) ← هيكل UBC (Unreal style)
+const BONE_MAP = {
+  'DEF-head': 'Head', 'DEF-neck': 'neck_01',
+  'DEF-spine.003': 'spine_03', 'DEF-spine.002': 'spine_02', 'DEF-spine.001': 'spine_01',
+  'DEF-hips': 'pelvis', 'root': 'root',
+};
+for (const S of ['L', 'R']) {
+  const u = S.toLowerCase();
+  BONE_MAP['DEF-shoulder.' + S] = 'clavicle_' + u;
+  BONE_MAP['DEF-upper_arm.' + S] = 'upperarm_' + u;
+  BONE_MAP['DEF-forearm.' + S] = 'lowerarm_' + u;
+  BONE_MAP['DEF-hand.' + S] = 'hand_' + u;
+  BONE_MAP['DEF-thigh.' + S] = 'thigh_' + u;
+  BONE_MAP['DEF-shin.' + S] = 'calf_' + u;
+  BONE_MAP['DEF-foot.' + S] = 'foot_' + u;
+  BONE_MAP['DEF-toe.' + S] = 'ball_' + u;
+  for (const [lib, ubc] of [['f_index', 'index'], ['f_middle', 'middle'], ['f_ring', 'ring'], ['f_pinky', 'pinky'], ['thumb', 'thumb']]) {
+    for (const n of ['01', '02', '03']) BONE_MAP['DEF-' + lib + '.' + n + '.' + S] = ubc + '_' + n + '_' + u;
+  }
+}
+
+const BONE_MAP_S = {};   // GLTFLoader بيشيل النقط من أسماء العظام
+for (const k of Object.keys(BONE_MAP)) BONE_MAP_S[k.replace(/\./g, '')] = BONE_MAP[k];
+
+function retargetClip(clip) {
+  const tracks = [];
+  for (const t of clip.tracks) {
+    const dot = t.name.lastIndexOf('.');
+    const node = t.name.slice(0, dot), prop = t.name.slice(dot + 1);
+    if (prop !== 'quaternion') continue;              // الدوران بس، مفيش إزاحة
+    const to = BONE_MAP[node] || BONE_MAP_S[node];
+    if (!to) continue;
+    const nt = t.clone();
+    nt.name = to + '.' + prop;
+    tracks.push(nt);
+  }
+  return new THREE.AnimationClip(clip.name, clip.duration, tracks);
+}
 
 function loadHero() {
-  loadGLB('assets/models/AnimationLibrary_Godot_Standard.gltf').then(g => {
-    const root = g.scene;
-    // قياس الطول من عظام الهيكل (الميش الـ skinned مش بيدي مقاس صحيح قبل التحريك)
-    root.updateMatrixWorld(true);
-    const bb = new THREE.Box3();
-    const v = new THREE.Vector3();
-    root.traverse(o => { if (o.isBone) bb.expandByPoint(o.getWorldPosition(v)); });
+  Promise.all([
+    loadGLB('assets/models/ubc_male.glb'),
+    loadGLB('assets/models/AnimationLibrary_Godot_Standard.gltf').catch(() => null),
+  ]).then(([body, lib]) => {
+    const model = body.scene;
+    model.updateMatrixWorld(true);
+    const v = new THREE.Vector3(), bb = new THREE.Box3();
+    model.traverse(o => { if (o.isBone) bb.expandByPoint(o.getWorldPosition(v)); });
     const boneH = Math.max(0.05, bb.max.y - bb.min.y);
-    const k = (PLAYER_H * 1.08) / boneH;
-    root.scale.setScalar(k);
-    console.log('hero boneH', boneH.toFixed(3), 'scale', k.toFixed(3));
-    root.traverse(o => {
-      if (o.isMesh) {
+    const k = (PLAYER_H * 1.02) / boneH;
+    model.scale.setScalar(k);
+    model.updateMatrixWorld(true);
+    const bb2 = new THREE.Box3();
+    model.traverse(o => { if (o.isBone) bb2.expandByPoint(o.getWorldPosition(v)); });
+    model.position.y = -bb2.min.y;                     // الرجلين على الأرض
+    model.traverse(o => {
+      if (o.isMesh || o.isSkinnedMesh) {
         o.castShadow = true;
         o.frustumCulled = false;
-        if (o.material) {
-          o.material = o.material.clone();
-          o.material.color = new THREE.Color(0xd9c2a2);   // لون جسم رملّي بدل الرمادي
-          o.material.roughness = 0.85;
-        }
+        if (o.material) { o.material.roughness = 0.82; o.material.metalness = 0; }
       }
     });
+    const root = new THREE.Group();
+    root.add(model);
     scene.add(root);
-    const mixer = new THREE.AnimationMixer(root);
+
+    const mixer = new THREE.AnimationMixer(model);
     const byName = {};
-    for (const c of g.animations) byName[c.name] = c;
+    if (lib) for (const c of lib.animations) byName[c.name] = c;
+    const pick = n => (byName[n] ? retargetClip(byName[n]) : null);
     const clips = {
-      idle: byName['Idle_Loop'] || g.animations[0],
-      walk: byName['Walk_Loop'] || g.animations[0],
+      idle: pick('Idle_Loop'),
+      walk: pick('Walk_Loop'),
     };
     hero = { root, mixer, clips, yaw: 0, action: null, fade: {} };
     for (const k2 of Object.keys(clips)) {
+      if (!clips[k2]) continue;
       const a = mixer.clipAction(clips[k2]);
       a.enabled = true;
       a.setEffectiveWeight(k2 === 'idle' ? 1 : 0);
@@ -175,8 +220,9 @@ function loadHero() {
       hero.fade[k2] = a;
     }
     hero.action = 'idle';
-    if (playerMesh) playerMesh.visible = false;   // السبرايت بيقف مكان الموديل
-    console.log('hero ready, clips:', Object.keys(clips).join(','));
+    if (playerMesh) playerMesh.visible = false;
+    console.log('hero ready (UBC), boneH', boneH.toFixed(2), 'scale', k.toFixed(3),
+      'clips', Object.keys(hero.fade).join(','));
   }).catch(e => console.warn('hero load failed', e));
 }
 
@@ -313,6 +359,7 @@ function buildTerrain() {
 // ---- موديلات 3D حقيقية (glTF/GLB، CC0) -------------------------------------
 
 const gltfLoader = new GLTFLoader();
+gltfLoader.setMeshoptDecoder(MeshoptDecoder);
 let palmProto = null, palmBProto = null, rockProto = null, boulderProto = null, treeProto = null, skullProto = null;
 let grassProto = null, scrubProto = null, boneProto = null;
 let hero = null;                       // {root, mixer, clips, yaw, action}

@@ -59,3 +59,7 @@ Three.js r160 (`client-web/vendor/three.module.js`, `GLTFLoader.js`,
   `assets/models/grass_tuft.glb`, `scrub.glb`, `bones.glb`.
 - **fx.js** — combat/skill VFX module written for this project (Muse),
   **MIT**, in `client-web/fx.js`. Not wired into the game yet.
+- **Universal Base Characters (Standard)** — Quaternius, **CC0 1.0**.
+  `assets/models/ubc_male.glb`, `ubc_female.glb` (meshopt + WebP compressed).
+  Animations from the Universal Animation Library are retargeted at runtime
+  (bone-name map in rimal3d.js). Decoder: meshoptimizer `meshopt_decoder.module.js`, **MIT**.
