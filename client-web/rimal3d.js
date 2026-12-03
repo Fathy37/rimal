@@ -2,6 +2,7 @@
 // صفحة منفصلة تماماً: لا تلمس index.html ولا game.js ولا السيرفر.
 // الميلستون الأول: اللاعب يمشي في خريطة صغيرة بكاميرا 3D، بنفس أصولنا وأجوائنا.
 import * as THREE from './vendor/three.module.js';
+import { GLTFLoader } from './vendor/GLTFLoader.js';
 
 const CLS = {
   Blade:  { label: 'السيّاف', role: 'قريب وضربه قوي', img: 'assets/art/blade.webp',  portrait: 'assets/portraits/sayyaf.jpg' },
@@ -42,7 +43,7 @@ function terrainH(x, z) { return groundH(x, z) * edgeFactor(x, z); }
 // ---- الحالة ----------------------------------------------------------------
 
 let renderer, scene, cam, canvas;
-let ground, sunSprite;
+let ground, sunSprite, sunLight;
 let px = HALF, pz = HALF + 12;          // موضع اللاعب
 let camYaw = 0, camPitch = 0.36, camDist = 9.5;
 let playerMesh, playerTex, playerShadow;
@@ -54,6 +55,7 @@ const mobs = [];
 const camPos = new THREE.Vector3();
 const camTarget = new THREE.Vector3();
 let lastT = 0, walkT = 0, bobT = 0;
+const lastMove = { x: 0, z: 1 };
 
 // ---- إعداد المشهد ----------------------------------------------------------
 
@@ -62,6 +64,8 @@ function init() {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   scene = new THREE.Scene();
   scene.fog = new THREE.Fog(0xf0c993, 20, 88);
@@ -82,6 +86,86 @@ function init() {
   clock = new THREE.Clock();
   lastT = performance.now();
   requestAnimationFrame(loop);
+
+  // الموديلات بتوصل بعد أول فريم، والعالم بيتبني تاني لما تجهز
+  Promise.all([
+    loadGLB('assets/models/palm.glb').then(g => {
+      palmProto = g.scene;
+      tintModel(palmProto, m => {
+        if (/leaf/i.test(m.name)) m.color = new THREE.Color(0x6f8b3e);
+        else m.color = new THREE.Color(0xa8834f);
+        m.roughness = 0.95; m.metalness = 0;
+      });
+    }),
+    loadGLB('assets/models/rock.glb').then(g => {
+      rockProto = g.scene;
+      tintModel(rockProto, m => { m.color = new THREE.Color(0xb89670); m.roughness = 0.98; m.metalness = 0; });
+    }),
+  ]).then(() => { clearProps(); buildProps(); console.log('props: models ready'); })
+    .catch(e => console.warn('model load failed', e));
+
+  loadHero();
+}
+
+// ---- الشخصية المتحركة -------------------------------------------------------
+
+function loadHero() {
+  loadGLB('assets/models/AnimationLibrary_Godot_Standard.gltf').then(g => {
+    const root = g.scene;
+    // قياس الطول من عظام الهيكل (الميش الـ skinned مش بيدي مقاس صحيح قبل التحريك)
+    root.updateMatrixWorld(true);
+    const bb = new THREE.Box3();
+    const v = new THREE.Vector3();
+    root.traverse(o => { if (o.isBone) bb.expandByPoint(o.getWorldPosition(v)); });
+    const boneH = Math.max(0.05, bb.max.y - bb.min.y);
+    const k = (PLAYER_H * 1.08) / boneH;
+    root.scale.setScalar(k);
+    console.log('hero boneH', boneH.toFixed(3), 'scale', k.toFixed(3));
+    root.traverse(o => {
+      if (o.isMesh) {
+        o.castShadow = true;
+        o.frustumCulled = false;
+        if (o.material) {
+          o.material = o.material.clone();
+          o.material.color = new THREE.Color(0xd9c2a2);   // لون جسم رملّي بدل الرمادي
+          o.material.roughness = 0.85;
+        }
+      }
+    });
+    scene.add(root);
+    const mixer = new THREE.AnimationMixer(root);
+    const byName = {};
+    for (const c of g.animations) byName[c.name] = c;
+    const clips = {
+      idle: byName['Idle_Loop'] || g.animations[0],
+      walk: byName['Walk_Loop'] || g.animations[0],
+    };
+    hero = { root, mixer, clips, yaw: 0, action: null, fade: {} };
+    for (const k2 of Object.keys(clips)) {
+      const a = mixer.clipAction(clips[k2]);
+      a.enabled = true;
+      a.setEffectiveWeight(k2 === 'idle' ? 1 : 0);
+      a.play();
+      hero.fade[k2] = a;
+    }
+    hero.action = 'idle';
+    if (playerMesh) playerMesh.visible = false;   // السبرايت بيقف مكان الموديل
+    console.log('hero ready, clips:', Object.keys(clips).join(','));
+  }).catch(e => console.warn('hero load failed', e));
+}
+
+function playHero(which) {
+  if (!hero || hero.action === which) return;
+  hero.fade[hero.action].setEffectiveWeight(0);
+  hero.fade[which].setEffectiveWeight(1);
+  hero.action = which;
+}
+
+function clearProps() {
+  for (const m of billboards) scene.remove(m);
+  billboards.length = 0;
+  for (const g of scene.children.filter(o => o.userData && o.userData.prop)) scene.remove(g);
+  props.length = 0;
 }
 
 function buildSky() {
@@ -136,10 +220,18 @@ function buildSky() {
   sunSprite.position.set(HALF - 60, 34, HALF - 150);
   scene.add(sunSprite);
 
-  scene.add(new THREE.HemisphereLight(0xfff3de, 0xc08b4e, 1.55));
-  const sun = new THREE.DirectionalLight(0xffe4b0, 1.45);
-  sun.position.set(-46, 74, -38);
-  scene.add(sun);
+  scene.add(new THREE.HemisphereLight(0xfff3de, 0xc08b4e, 1.35));
+  scene.add(new THREE.AmbientLight(0xffd9ad, 0.35));
+  sunLight = new THREE.DirectionalLight(0xffe0a8, 2.1);
+  sunLight.position.set(-46, 74, -38);
+  sunLight.castShadow = true;
+  sunLight.shadow.mapSize.set(1024, 1024);
+  const shc = sunLight.shadow.camera;
+  shc.left = -26; shc.right = 26; shc.top = 26; shc.bottom = -26; shc.near = 1; shc.far = 200;
+  sunLight.shadow.bias = -0.0012;
+  sunLight.shadow.normalBias = 0.04;
+  scene.add(sunLight);
+  scene.add(sunLight.target);
 }
 
 function buildTerrain() {
@@ -167,15 +259,71 @@ function buildTerrain() {
   }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
 
-  const tex = new THREE.TextureLoader().load('assets/art/tile_sand.webp');
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(span / 5, span / 5);
-  tex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  // رملة ممسوحة ضوئياً (Poly Haven، CC0) مع خريطة نورمال وخشونة
+  const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const load = (url, srgb) => {
+    const t = new THREE.TextureLoader().load(url);
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(span / 7, span / 7);
+    t.anisotropy = maxAniso;
+    return t;
+  };
+  const diff = load('assets/ground/sand_diff.webp', true);
+  const nor = load('assets/ground/sand_nor.webp', false);
+  const rgh = load('assets/ground/sand_rough.webp', false);
 
-  ground = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: tex, vertexColors: true }));
+  ground = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+    map: diff, normalMap: nor, roughnessMap: rgh,
+    normalScale: new THREE.Vector2(1.15, 1.15),
+    roughness: 1.0, metalness: 0.0,
+    vertexColors: true, color: 0xfff4e2,
+  }));
   ground.position.set(HALF, 0, HALF);
+  ground.receiveShadow = true;
   scene.add(ground);
+}
+
+// ---- موديلات 3D حقيقية (glTF/GLB، CC0) -------------------------------------
+
+const gltfLoader = new GLTFLoader();
+let palmProto = null, rockProto = null;
+let hero = null;                       // {root, mixer, clips, yaw, action}
+
+function tintModel(root, fn) {
+  root.traverse(o => {
+    if (!o.isMesh || !o.material) return;
+    o.material = o.material.clone();
+    fn(o.material);
+  });
+}
+
+function loadGLB(url) {
+  return new Promise((res, rej) => gltfLoader.load(url, res, undefined, rej));
+}
+
+// نسخة من الموديل بمقاس مطلوب، قاعدة الموديل على الأرض
+function instance(proto, target, rotY, byWidth) {
+  const m = proto.clone(true);
+  const box = new THREE.Box3().setFromObject(m);
+  const size = new THREE.Vector3();
+  box.getSize(size);
+  const base = byWidth ? Math.max(size.x, size.z) : size.y;
+  const k = target / Math.max(0.001, base);
+  m.scale.setScalar(k);
+  m.rotation.y = rotY || 0;
+  const b2 = new THREE.Box3().setFromObject(m);
+  const g = new THREE.Group();
+  m.position.y -= b2.min.y;
+  g.add(m);
+  g.traverse(o => {
+    if (o.isMesh) {
+      o.castShadow = true;
+      o.receiveShadow = false;
+      if (o.material) o.material.side = THREE.FrontSide;
+    }
+  });
+  return g;
 }
 
 // ---- أصول مرسومة كـ billboards ---------------------------------------------
@@ -195,6 +343,11 @@ function billboard(url, h) {
   const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
     map: t, transparent: true, alphaTest: 0.22, side: THREE.DoubleSide,
   }));
+  // ظل حقيقي على الرمل: العمق بيتحسب من شفافية الصورة
+  m.customDepthMaterial = new THREE.MeshDepthMaterial({
+    depthPacking: THREE.RGBADepthPacking, map: t, alphaTest: 0.45,
+  });
+  m.castShadow = true;
   billboards.push(m);
   scene.add(m);
   return m;
@@ -215,9 +368,16 @@ function buildProps() {
     for (let i = 0; i < n; i++) {
       const x = cx + (r() - 0.5) * 5, z = cz + (r() - 0.5) * 5;
       if (!free(x, z, 1.4)) continue;
-      const h = 3.4 + r() * 1.6;
-      billboard(BILL.palm, h).position.set(x, terrainH(x, z), z);
-      props.push({ x, z, r: 0.75 });
+      const h = 4.2 + r() * 2.2;
+      if (palmProto) {
+        const p = instance(palmProto, h, r() * Math.PI * 2);
+        p.position.set(x, terrainH(x, z) - 0.08, z);
+        p.userData.prop = true;
+        scene.add(p);
+      } else {
+        billboard(BILL.palm, h).position.set(x, terrainH(x, z), z);
+      }
+      props.push({ x, z, r: 0.7 });
     }
   }
 
@@ -225,9 +385,16 @@ function buildProps() {
   for (let i = 0; i < 34; i++) {
     const x = 4 + r() * (SIZE - 8), z = 4 + r() * (SIZE - 8);
     if (!free(x, z, 0.9)) continue;
-    const h = 0.9 + r() * 1.5;
-    billboard(BILL.rock, h).position.set(x, terrainH(x, z) - 0.05, z);
-    props.push({ x, z, r: 0.55 });
+    const w = 1.1 + r() * 2.2;
+    if (rockProto) {
+      const m = instance(rockProto, w, r() * Math.PI * 2, true);
+      m.position.set(x, terrainH(x, z) - 0.12, z);
+      m.userData.prop = true;
+      scene.add(m);
+    } else {
+      billboard(BILL.rock, w * 0.7).position.set(x, terrainH(x, z) - 0.05, z);
+    }
+    props.push({ x, z, r: 0.45 + w * 0.2 });
   }
 
   // مدخل المقبرة: مجموعة صخور حواليها + الباب المرسوم
@@ -235,8 +402,16 @@ function buildProps() {
   for (let i = 0; i < 7; i++) {
     const a = (i / 7) * Math.PI * 2;
     const x = tx + Math.cos(a) * 2.6, z = tz + Math.sin(a) * 2.6;
-    billboard(BILL.rock, 1.5 + r() * 0.9).position.set(x, terrainH(x, z) - 0.05, z);
-    props.push({ x, z, r: 0.7 });
+    const rw = 2.0 + r() * 1.6;
+    if (rockProto) {
+      const m = instance(rockProto, rw, r() * Math.PI * 2, true);
+      m.position.set(x, terrainH(x, z) - 0.12, z);
+      m.userData.prop = true;
+      scene.add(m);
+    } else {
+      billboard(BILL.rock, rw * 0.7).position.set(x, terrainH(x, z) - 0.05, z);
+    }
+    props.push({ x, z, r: 0.6 + rw * 0.15 });
   }
   billboard(BILL.tomb, 4.2).position.set(tx, terrainH(tx, tz) - 0.1, tz);
   props.push({ x: tx, z: tz, r: 1.1 });
@@ -264,6 +439,10 @@ function sprite(h, url) {
   mesh.scale.set(h * 0.66, h, 1);
   const geo = mesh.geometry;
   geo.translate(0, 0.5, 0);              // نقطة الارتكاز تحت
+  mesh.customDepthMaterial = new THREE.MeshDepthMaterial({
+    depthPacking: THREE.RGBADepthPacking, map: tex, alphaTest: 0.45,
+  });
+  mesh.castShadow = true;
   return { mesh, tex };
 }
 
@@ -310,6 +489,8 @@ function buildMobs() {
     const s = sprite(1.45, 'assets/art/hyena.webp');
     const x = 10 + r() * (SIZE - 20), z = 10 + r() * (SIZE - 20);
     const sh = shadowBlob(1.5);
+    s.mesh.position.set(x, terrainH(x, z), z);
+    sh.position.set(x, terrainH(x, z) + 0.03, z);
     scene.add(s.mesh); scene.add(sh);
     mobs.push({
       mesh: s.mesh, tex: s.tex, sh, x, z,
@@ -428,6 +609,7 @@ function step(dt) {
   const moving = len > 0.05;
   if (moving) {
     mx /= len; mz /= len;
+    lastMove.x = mx; lastMove.z = mz;
     const [nx, nz] = collide(px + mx * WALK_SPEED * dt, pz + mz * WALK_SPEED * dt);
     px = nx; pz = nz;
     walkT += dt;
@@ -449,10 +631,25 @@ function step(dt) {
   playerTex.offset.set(col / 2, 1 - (row + 1) / 4);
 
   const gy = terrainH(px, pz);
-  const bob = moving ? Math.abs(Math.sin(walkT * 9)) * 0.07 : Math.sin(bobT * 1.8) * 0.02;
-  playerMesh.position.set(px, gy + bob, pz);
-  playerMesh.quaternion.copy(cam.quaternion);
-  playerShadow.position.set(px, gy + 0.04, pz);
+  if (hero) {
+    hero.root.position.set(px, gy, pz);
+    if (moving) {
+      const want = Math.atan2(lastMove.x, lastMove.z);
+      let d = want - hero.yaw;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      hero.yaw += d * Math.min(1, dt * 12);
+      hero.root.rotation.y = hero.yaw;
+    }
+    hero.mixer.update(dt);
+    playHero(moving ? 'walk' : 'idle');
+    playerShadow.position.set(px, gy + 0.04, pz);
+  } else {
+    const bob = moving ? Math.abs(Math.sin(walkT * 9)) * 0.07 : Math.sin(bobT * 1.8) * 0.02;
+    playerMesh.position.set(px, gy + bob, pz);
+    playerMesh.quaternion.copy(cam.quaternion);
+    playerShadow.position.set(px, gy + 0.04, pz);
+  }
 
   // وحوش بتلف حوالين نفسها
   for (const m of mobs) {
@@ -476,6 +673,10 @@ function step(dt) {
     m.sh.position.set(m.x, mg + 0.03, m.z);
   }
 
+  sunLight.position.set(px - 46, 74, pz - 38);
+  sunLight.target.position.set(px, 0, pz);
+  sunLight.target.updateMatrixWorld();
+
   // كاميرا تالتة الشخص بتلف حوالين اللاعب
   camTarget.set(px, terrainH(px, pz) + PLAYER_H * 0.62, pz);
   const off = new THREE.Vector3(
@@ -491,12 +692,54 @@ function step(dt) {
   sunSprite.position.set(cam.position.x - 60, 34, cam.position.z - 150);
 }
 
+// لقطة سينمائية حقيقية من نفس المحرك ورا شاشة الدخول
+let cinemaT = 0;
+function cinemaCam(dt) {
+  cinemaT += dt;
+  const a = 0.7 + cinemaT * 0.05;
+  const r = 12.5;
+  const ex = px + Math.sin(a) * r;
+  const ez = pz + Math.cos(a) * r;
+  const ey = terrainH(ex, ez) + 3.2 + Math.sin(cinemaT * 0.32) * 0.35;
+  cam.position.set(ex, ey, ez);
+  camPos.copy(cam.position);
+  cam.lookAt(px, terrainH(px, pz) + 1.25, pz);
+
+  const gy = terrainH(px, pz);
+  playerShadow.position.set(px, gy + 0.04, pz);
+  if (hero) {
+    hero.root.position.set(px, gy, pz);
+    hero.root.rotation.y = Math.PI * 0.85;
+    hero.mixer.update(dt);
+    playHero('idle');
+  } else {
+    playerMesh.position.set(px, gy, pz);
+    playerMesh.quaternion.copy(cam.quaternion);
+    playerTex.offset.set(0, 1 - (DIR_ROW.down + 1) / 4);
+  }
+
+  sunLight.position.set(px - 46, 74, pz - 38);
+  sunLight.target.position.set(px, 0, pz);
+  sunLight.target.updateMatrixWorld();
+
+  for (const m of mobs) {
+    m.mesh.quaternion.copy(cam.quaternion);
+    m.tex.offset.set(0, 1 - (m.row + 1) / 4);
+  }
+}
+
 function loop() {
   requestAnimationFrame(loop);
   const now = performance.now();
   const dt = Math.min(0.05, (now - lastT) / 1000);
   lastT = now;
-  if (!playing) return;
+
+  if (!playing) {
+    cinemaCam(dt);
+    for (const b of billboards) b.quaternion.copy(cam.quaternion);
+    renderer.render(scene, cam);
+    return;
+  }
 
   step(dt);
 
