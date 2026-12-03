@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>رمال: أبطال اللعبة</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#1a1611;font-family:Tahoma,Arial,sans-serif;color:#efe6d5}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+#top{position:fixed;top:8px;left:8px;right:8px;text-align:center;text-shadow:0 1px 6px #000}
+#hname{font-size:20px;color:#f5cf85;font-weight:bold}
+#sdesc{font-size:13px;margin-top:4px;background:rgba(18,12,6,.55);display:inline-block;padding:4px 10px;border-radius:8px;max-width:92%}
+#note{position:fixed;top:78px;left:0;right:0;text-align:center;font-size:11px;color:#e8d9b4;opacity:.85;text-shadow:0 1px 4px #000}
+#skills{position:fixed;bottom:92px;left:0;right:0;display:flex;flex-wrap:wrap;gap:7px;justify-content:center;padding:0 8px}
+#heroes{position:fixed;bottom:max(8px,env(safe-area-inset-bottom));left:0;right:0;display:flex;gap:6px;justify-content:center;padding:0 6px;flex-wrap:wrap}
+button{border:1px solid rgba(232,182,76,.5);border-radius:10px;background:rgba(24,16,8,.78);color:#efe6d5;cursor:pointer;font-family:inherit}
+#skills button{padding:9px 13px;font-size:14px}
+#skills button.mv{opacity:.75;font-size:12px}
+#heroes button{padding:5px 8px;min-width:58px;font-size:13px}
+#heroes button small{display:block;font-size:9px;color:#c9b88f}
+#heroes button.on{background:#e8b64c;color:#2a1c08}#heroes button.on small{color:#4a3510}
+</style></head><body>
+<canvas id="c"></canvas>
+<div id="top"><div id="hname">...</div><div id="sdesc">...</div></div>
+<div id="note">★ = المهارة المميزة من ورقة التصميم. اللبس والأسلحة والمؤثرات أولية (placeholder)</div>
+<div id="skills"></div>
+<div id="heroes"></div>
+<script type="module" src="rimal3d-roster.js"></script>
+</body></html>

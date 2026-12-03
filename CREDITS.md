@@ -66,3 +66,4 @@ Three.js r160 (`client-web/vendor/three.module.js`, `GLTFLoader.js`,
 - **Hero outfit, sword and skill VFX** (rimal3d-anim.js): original, built in code
   (garment shells cut from the CC0 UBC body mesh, procedural scimitar, soft-particle
   and trail effects). No third-party assets beyond those listed above.
+- **Hero roster page** (rimal3d-roster.js/html): original code. 8 hero outfits (garment shells cut from the CC0 UBC male/female bodies), procedural gear (shields, bows, staffs, drum) and skill VFX are built in code. Animations are retargeted CC0 Quaternius clips. Non-star skills are placeholders.
