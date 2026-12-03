@@ -144,6 +144,7 @@ function onMsg(m) {
     case 'entered':
       you = m.you; myName = m.name; myLevel = m.lv; myXp = m.xp; myNext = m.next;
       $('btn-skill').textContent = (SKILLS[myClass] || {}).n || 'مهارة';
+      document.body.classList.add('in-game');
       show('game');
       resize();
       break;

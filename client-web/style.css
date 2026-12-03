@@ -132,3 +132,29 @@ body.touch #log { bottom: 170px; }
 #top-panel h3 { color: #e8b64c; margin-bottom: 8px; }
 .top-row { padding: 4px 2px; border-bottom: 1px solid #2e2618; font-size: 14px; color: #efe6d5; }
 .top-row.me { color: #e8b64c; font-weight: bold; }
+
+/* ---- stage 3: painted UI skin ---- */
+body { background: #14100a; }
+body::before {
+  content: ''; position: fixed; inset: 0; z-index: -1;
+  background: #14100a url('assets/art/login_bg.webp') center center / cover no-repeat;
+}
+body.in-game::before { display: none; }
+body.in-game { background: #14100a; }
+.panel {
+  background: rgba(24, 17, 9, .82); border: 1px solid #6b563a;
+  box-shadow: 0 12px 40px rgba(0,0,0,.55), inset 0 0 40px rgba(120, 80, 30, .12);
+  backdrop-filter: blur(3px);
+}
+.panel h1 { color: #f0c265; text-shadow: 0 2px 10px rgba(0,0,0,.7); }
+.panel button {
+  background: linear-gradient(180deg, #e8b64c, #b9852c); color: #241c0c;
+  box-shadow: 0 2px 0 #6b4d14, 0 4px 12px rgba(0,0,0,.4);
+}
+.panel button.ghost { background: rgba(20,14,6,.6); }
+#touch-btns button {
+  background: rgba(26,22,17,.5) center/100% 100% no-repeat;
+  border: 0;
+}
+#btn-skill { background-image: url('assets/art/ui_skillbtn.webp'); }
+#btn-auto { border: 2px solid rgba(232,182,76,.5); }
