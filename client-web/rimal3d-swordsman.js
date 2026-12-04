@@ -474,6 +474,15 @@ function attach(boneName, obj, pos = [0, 0, 0], rot = [0, 0, 0]) {
   obj.traverse(o => { if (o.isMesh) o.castShadow = false; });
   return h;
 }
+let collarGroup = null;
+function buildCollar() {
+  if (new URLSearchParams(location.search).get('collar') === '0') return;
+  const m = new THREE.MeshStandardMaterial({ color: 0x1b232c, roughness: 0.85, metalness: 0.1, side: THREE.DoubleSide });
+  const geo = new THREE.CylinderGeometry(0.049, 0.064, 0.052, 20, 1, true);
+  const mesh = new THREE.Mesh(geo, m);
+  collarGroup = attach('neck_01', mesh, [0, 0.026, 0], [0, 0, 0]);
+  if (collarGroup) collarGroup.userData.inner = mesh;
+}
 const cyl = (r, h, mat, seg = 12) => new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), mat);
 function blade(len, w, mat) {
   const s = new THREE.Shape();
@@ -569,9 +578,17 @@ function rebindSkeleton(root, sk) {
   });
   return n;
 }
+function poseForCull(clip, t) {
+  for (const k in actions) { const a = actions[k]; if (a) { a.stop(); a.enabled = false; } }
+  const a = actions[clip];
+  if (a) { a.reset(); a.enabled = true; a.setEffectiveWeight(1); a.play(); a.time = t; }
+  if (mixer) mixer.update(0);
+  model.updateMatrixWorld(true);
+}
 function cullStretched(mh, sk) {
   const bones = sk.bones, n = bones.length;
   let culled = 0;
+  const POSES = [['Sword_Idle', 0.5], ['Sword_Regular_A', 0.35], ['Sword_Heavy_Combo', 0.7], ['Walk_Loop', 0.4]];
   mh.traverse(o => {
     if (!o.isSkinnedMesh) return;
     // المسح لميش الجسم (Human) بس. أي ميش تاني (هدوم/شعر/عيون/جير) ميتلمسش خالص.
@@ -591,19 +608,54 @@ function cullStretched(mh, sk) {
     const bp = new Float32Array(N * 3);
     for (let i = 0; i < N; i++) { t.fromBufferAttribute(pos, i).applyMatrix4(o.bindMatrix); bp[i * 3] = t.x; bp[i * 3 + 1] = t.y; bp[i * 3 + 2] = t.z; }
     const d2 = (a, b, arr) => { const dx = arr[a * 3] - arr[b * 3], dy = arr[a * 3 + 1] - arr[b * 3 + 1], dz = arr[a * 3 + 2] - arr[b * 3 + 2]; return dx * dx + dy * dy + dz * dz; };
-    const src = g.index.array, keep = [];
+    const src = g.index.array, badTri = new Set();
     let c = 0;
+    for (const [pclip, pt] of POSES) {
+    poseForCull(pclip, pt);
+    const mats = bones.map(b => new THREE.Matrix4().multiplyMatrices(b.matrixWorld, o.bindMatrix));
+    const sp = new Float32Array(N * 3), v = new THREE.Vector3(), acc = new THREE.Vector3(), t = new THREE.Vector3();
+    for (let i = 0; i < N; i++) {
+      v.fromBufferAttribute(pos, i); acc.set(0, 0, 0); let tot = 0;
+      for (let k = 0; k < 4; k++) { const w = wa[i * 4 + k], b = sa[i * 4 + k]; if (!w || b >= n) continue; t.copy(v).applyMatrix4(mats[b]); acc.addScaledVector(t, w); tot += w; }
+      if (tot > 0) acc.multiplyScalar(1 / tot); else acc.copy(v);
+      sp[i * 3] = acc.x; sp[i * 3 + 1] = acc.y; sp[i * 3 + 2] = acc.z;
+    }
     for (let f = 0; f < src.length; f += 3) {
       const a = src[f], b = src[f + 1], d = src[f + 2];
       const es = [Math.sqrt(d2(a, b, sp)), Math.sqrt(d2(b, d, sp)), Math.sqrt(d2(d, a, sp))];
       const eb = [Math.sqrt(d2(a, b, bp)), Math.sqrt(d2(b, d, bp)), Math.sqrt(d2(d, a, bp))];
       let bad = false;
       for (let e = 0; e < 3; e++) if (es[e] > eb[e] * TH + 0.006) { bad = true; break; }
-      if (bad) { c++; continue; }
-      keep.push(a, b, d);
+      if (!bad) {
+        const heron = (x, y, z) => { const s2 = (x + y + z) / 2; const v = s2 * (s2 - x) * (s2 - y) * (s2 - z); return v > 0 ? Math.sqrt(v) : 0; };
+        const as = heron(es[0], es[1], es[2]), ab = heron(eb[0], eb[1], eb[2]);
+        if (ab > 1e-9 && as > ab * 2.6 + 2e-5) bad = true;
+      }
+      if (bad) badTri.add(f);
     }
-    if (c) { g.setIndex(keep); g.index.needsUpdate = true; g.computeVertexNormals(); g.computeBoundingSphere(); culled += c; }
+    }
+    const keep = [];
+    for (let f = 0; f < src.length; f += 3) if (!badTri.has(f)) keep.push(src[f], src[f + 1], src[f + 2]);
+    c = badTri.size;
+    // شيل الشظايا: مكوّنات صغيرة معزولة
+    let out = keep;
+    if (keep.length) {
+      const parent = new Map();
+      const find = a => { let r = a; while (parent.get(r) !== r) r = parent.get(r); while (parent.get(a) !== r) { const nx = parent.get(a); parent.set(a, r); a = nx; } return r; };
+      const uni = (a, b) => { const ra = find(a), rb = find(b); if (ra !== rb) parent.set(ra, rb); };
+      for (let f = 0; f < keep.length; f += 3) {
+        for (let e = 0; e < 3; e++) { const v = keep[f + e]; if (!parent.has(v)) parent.set(v, v); }
+        uni(keep[f], keep[f + 1]); uni(keep[f + 1], keep[f + 2]);
+      }
+      const cnt = new Map();
+      for (let f = 0; f < keep.length; f += 3) { const r = find(keep[f]); cnt.set(r, (cnt.get(r) || 0) + 1); }
+      out = [];
+      for (let f = 0; f < keep.length; f += 3) if ((cnt.get(find(keep[f])) || 0) >= 14) out.push(keep[f], keep[f + 1], keep[f + 2]);
+      c += (keep.length - out.length) / 3;
+    }
+    if (c) { g.setIndex(out); g.index.needsUpdate = true; g.computeVertexNormals(); g.computeBoundingSphere(); culled += c; }
   });
+  play('Sword_Idle', 0);
   window.__culled = culled;
   return culled;
 }
@@ -628,6 +680,7 @@ async function setupUALHero(H, body, ual1, ual2) {
   model = rig;
   heroRoot = new THREE.Group(); heroRoot.add(rig); scene.add(heroRoot);
   for (const g of H.gear) buildGear(g);
+  buildCollar();
   setBlade(new URLSearchParams(location.search).get('blade') || 'katana');
   mixer = new THREE.AnimationMixer(rig);
   const need = new Set(['Sword_Idle','Walk_Loop','Jog_Fwd_Loop','Sprint_Loop','Sword_Attack','Sword_Regular_A','Sword_Regular_B','Sword_Regular_C','Sword_Regular_Combo','Sword_Heavy_Combo','Sword_Dash','Sword_Block']);
@@ -664,6 +717,7 @@ async function selectHero(i) {
   heroRoot = new THREE.Group(); heroRoot.add(m); scene.add(heroRoot);
   if (headRig) { headRig.scene.position.copy(m.position); headRig.scene.scale.copy(m.scale); headRig.scene.rotation.copy(m.rotation); heroRoot.add(headRig.scene); }
   for (const g of H.gear) buildGear(g);
+  buildCollar();
   if (MH) setBlade(new URLSearchParams(location.search).get('blade') || 'katana');
   if (!MH) { const q = new URLSearchParams(location.search); setBlade(q.get('blade') || 'katana'); await setExtra('brows', 'hair_Brows'); const hr = q.get('hair') || 'SimpleParted'; if (hr !== 'none') await setExtra('hair', 'hair_' + hr); setHood(hr === 'none' && q.get('hood') !== '0'); }
   mixer = new THREE.AnimationMixer(m);
