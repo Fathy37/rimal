@@ -80,7 +80,6 @@ model.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z)
 model.traverse(o => {
   if (o.isMesh) {
     o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
-    if (/Head_Hood/i.test(o.name)) o.visible = false;
   }
 });
 scene.add(model);
@@ -113,17 +112,20 @@ model.traverse(o => {
 
 // عمامة على الراس
 const head = model.getObjectByName('head') || model.getObjectByName('Head');
-const clothMat = new THREE.MeshStandardMaterial({ color: 0xc9a978, roughness: 1 });
+const chest = model.getObjectByName('spine_03') || model.getObjectByName('spine_02');
+const clothMat = new THREE.MeshStandardMaterial({ color: 0xc2a172, roughness: 1, side: THREE.DoubleSide });
 const turban = new THREE.Group();
-const cap = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.62), clothMat);
-const band = new THREE.Mesh(new THREE.TorusGeometry(0.86, 0.14, 8, 24), clothMat);
-band.rotation.x = Math.PI / 2; band.position.y = -0.26;
-turban.add(cap); turban.add(band);
+const cap = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.58), clothMat);
+const wrap1 = new THREE.Mesh(new THREE.TorusGeometry(0.82, 0.19, 8, 22), clothMat);
+wrap1.rotation.set(Math.PI / 2 + 0.16, 0, 0.1); wrap1.position.y = -0.30;
+const wrap2 = new THREE.Mesh(new THREE.TorusGeometry(0.70, 0.15, 8, 22), clothMat);
+wrap2.rotation.set(Math.PI / 2 - 0.12, 0, -0.12); wrap2.position.y = -0.05;
+turban.add(cap); turban.add(wrap1); turban.add(wrap2);
 turban.traverse(o => { if (o.isMesh) o.castShadow = true; });
 scene.add(turban);
 const tail = new THREE.Mesh(
-  new THREE.CylinderGeometry(0.055, 0.10, 0.40, 12, 1, true),
-  new THREE.MeshStandardMaterial({ color: 0xbf9d6d, roughness: 1, side: THREE.DoubleSide })
+  new THREE.ConeGeometry(0.20, 0.34, 18, 1, true),
+  new THREE.MeshStandardMaterial({ color: 0xb9976a, roughness: 1, side: THREE.DoubleSide })
 );
 tail.castShadow = true;
 scene.add(tail);
