@@ -105,22 +105,101 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xf2cd96);
-scene.fog = new THREE.Fog(0xf0c993, 14, 60);
+scene.fog = new THREE.Fog(0xe9c79b, 22, 95);
 const cam = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
-scene.add(new THREE.HemisphereLight(0xfff0d0, 0x9a7a50, 1.0));
-const sun = new THREE.DirectionalLight(0xfff1d6, 2.4);
-sun.position.set(-6, 10, 5); sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
-Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 30 });
+scene.add(new THREE.HemisphereLight(0xbfd6ea, 0x9a7a50, 0.55));
+const sun = new THREE.DirectionalLight(0xffe6bd, 3.1);
+sun.position.set(-9, 13, 7); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.02;
+Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 1, far: 45 });
 scene.add(sun);
 
 const tl = new THREE.TextureLoader();
 const dif = tl.load('assets/ground/sand_diff.webp'); dif.colorSpace = THREE.SRGBColorSpace;
 const nor = tl.load('assets/ground/sand_nor.webp');
-for (const t of [dif, nor]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(10, 10); }
+for (const t of [dif, nor]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(14, 14); }
 const ground = new THREE.Mesh(new THREE.CircleGeometry(60, 48),
-  new THREE.MeshStandardMaterial({ map: dif, normalMap: nor, roughness: 1 }));
+  new THREE.MeshStandardMaterial({ map: dif, normalMap: nor, normalScale: new THREE.Vector2(0.55, 0.55), roughness: 0.95, metalness: 0 }));
 ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+
+// ---- سماء متدرّجة ----
+const R = (a, b) => a + Math.random() * (b - a);
+(function skyDome() {
+  const c = document.createElement('canvas'); c.width = 4; c.height = 256;
+  const x = c.getContext('2d'); const g = x.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0.0, '#3f7fb5'); g.addColorStop(0.35, '#7fa9c4');
+  g.addColorStop(0.62, '#cfc0a0'); g.addColorStop(0.80, '#eec99a'); g.addColorStop(1.0, '#f3d3a4');
+  x.fillStyle = g; x.fillRect(0, 0, 4, 256);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(110, 24, 16),
+    new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, fog: false, depthWrite: false }));
+  scene.add(sky);
+})();
+
+// ---- ديكور المشهد: نخل، صخور، حطام، مقبرة، عشب ----
+const decorLib = {}, decorDone = { v: false };
+function placeDecor(obj, x, z, sc, ry, y) {
+  const g = new THREE.Group(); g.add(obj);
+  g.position.set(x, y || 0, z); g.scale.setScalar(sc); g.rotation.y = ry;
+  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; if (o.material) { o.material.envMapIntensity = 0.4; } } });
+  scene.add(g); return g;
+}
+async function decorate() {
+  const names = ['palm', 'palm_a', 'palm_b', 'rock', 'boulder', 'dead_tree', 'skull', 'bones', 'scrub', 'grass_tuft'];
+  await Promise.all(names.map(async n => { try { decorLib[n] = (await load('assets/models/' + n + '.glb')).scene; } catch (e) { } }));
+  const clone = n => { const s = decorLib[n]; return s ? s.clone(true) : null; };
+  // نخ على الأطراف
+  const palms = ['palm', 'palm_a', 'palm_b'];
+  for (let i = 0; i < 16; i++) {
+    const o = clone(palms[i % 3]); if (!o) continue;
+    const a = (i / 16) * Math.PI * 2 + R(-0.18, 0.18), r = R(13, 34);
+    placeDecor(o, Math.sin(a) * r, Math.cos(a) * r, R(0.85, 1.25), R(0, 6.28), 0);
+  }
+  // صخور
+  for (let i = 0; i < 22; i++) {
+    const o = clone(i % 3 === 0 ? 'boulder' : 'rock'); if (!o) continue;
+    const a = R(0, 6.28), r = R(6.5, 40);
+    placeDecor(o, Math.sin(a) * r, Math.cos(a) * r, R(0.5, 1.6), R(0, 6.28), R(-0.05, 0.02));
+  }
+  // شجر ميت + مقبرة على جهة واحدة
+  for (let i = 0; i < 7; i++) {
+    const o = clone('dead_tree'); if (!o) continue;
+    const a = 2.2 + R(-0.7, 0.7), r = R(9, 26);
+    placeDecor(o, Math.sin(a) * r, Math.cos(a) * r, R(0.7, 1.1), R(0, 6.28), 0);
+  }
+  for (let i = 0; i < 9; i++) {
+    const o = clone(i % 2 ? 'skull' : 'bones'); if (!o) continue;
+    const a = 2.2 + R(-0.8, 0.8), r = R(5.5, 18);
+    placeDecor(o, Math.sin(a) * r, Math.cos(a) * r, R(0.5, 1.0), R(0, 6.28), 0);
+  }
+  // عشب وشجيرات صغيرة
+  for (let i = 0; i < 26; i++) {
+    const o = clone(i % 3 === 0 ? 'scrub' : 'grass_tuft'); if (!o) continue;
+    const a = R(0, 6.28), r = R(4.5, 32);
+    o.traverse(q => { if (q.isMesh && q.material) { const mm = q.material.clone(); mm.color = new THREE.Color(0x8f7d4e); q.material = mm; } });
+    placeDecor(o, Math.sin(a) * r, Math.cos(a) * r, R(0.28, 0.6), R(0, 6.28), 0);
+  }
+  // طريق ترابي
+  const pt = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 80, 1, 1),
+    new THREE.MeshStandardMaterial({ map: dif.clone(), color: 0xa98f6c, roughness: 1, transparent: true, opacity: 0.5, depthWrite: false }));
+  pt.material.map.repeat.set(0.9, 22); pt.material.map.needsUpdate = true;
+  pt.rotation.x = -Math.PI / 2; pt.rotation.z = 0.9; pt.position.set(0, 0.012, 0); pt.receiveShadow = true;
+  scene.add(pt);
+  decorDone.v = true;
+}
+decorate();
+
+// ---- غبار في الهوا ----
+let motes = null;
+function makeMotes() {
+  const N = 160, pos = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) { pos[i * 3] = R(-18, 18); pos[i * 3 + 1] = R(0.1, 5.5); pos[i * 3 + 2] = R(-18, 18); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  motes = new THREE.Points(g, new THREE.PointsMaterial({ size: 0.07, map: softTex, transparent: true, opacity: 0.45, depthWrite: false, sizeAttenuation: true, color: 0xffeccd }));
+  scene.add(motes);
+}
+
 
 
 FX.init(scene, cam);
@@ -132,6 +211,7 @@ const softTex = (() => {
   x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 })();
+makeMotes();
 const parts = [], tasks = [];
 const POOL = [];
 function sprite(additive) {
@@ -441,7 +521,9 @@ function cullStretched(mh, sk) {
   const bones = sk.bones, n = bones.length;
   let culled = 0;
   mh.traverse(o => {
-    if (!o.isSkinnedMesh || o.name !== 'Human') return;
+    if (!o.isSkinnedMesh) return;
+    const TH = o.name === 'Human' ? 1.45 : (/viking|tunic|pants|boots|suit|cloth/i.test(o.name) ? 4.0 : 2.0);
+    if (TH > 4) return;
     const g = o.geometry, pos = g.attributes.position, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
     if (!si || !sw || !g.index) return;
     const sa = si.array, wa = sw.array, N = pos.count;
@@ -463,7 +545,7 @@ function cullStretched(mh, sk) {
       const es = [Math.sqrt(d2(a, b, sp)), Math.sqrt(d2(b, d, sp)), Math.sqrt(d2(d, a, sp))];
       const eb = [Math.sqrt(d2(a, b, bp)), Math.sqrt(d2(b, d, bp)), Math.sqrt(d2(d, a, bp))];
       let bad = false;
-      for (let e = 0; e < 3; e++) if (es[e] > eb[e] * 1.45 + 0.006) { bad = true; break; }
+      for (let e = 0; e < 3; e++) if (es[e] > eb[e] * TH + 0.006) { bad = true; break; }
       if (bad) { c++; continue; }
       keep.push(a, b, d);
     }
@@ -832,6 +914,7 @@ function tick(dt) {
   camT += dt; camA = camBase + Math.sin(camT * 0.35) * 0.4 * camSway;
   const D = camClose ? 3.0 : 4.6; cam.position.set(Math.sin(camA) * D, camClose ? 1.5 : 1.7, Math.cos(camA) * D);
   cam.lookAt(0, camClose ? 1.15 : 1.0, camClose ? 0.4 : 1.4);
+  if (motes) { motes.rotation.y += dt * 0.012; motes.position.y = Math.sin(camT * 0.2) * 0.15; }
   FX.update(dt); vfxUpdate(dt); vfxUpdateN(dt);
   if (glowT > 0) { glowT -= dt; if (glowT <= 0) glow = 0; } else glow = Math.max(0, glow - dt * 2);
   updateCape(dt); updateTrail(dt);
