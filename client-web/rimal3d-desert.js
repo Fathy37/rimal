@@ -112,9 +112,9 @@ model.traverse(o => {
 const head = model.getObjectByName('head') || model.getObjectByName('Head');
 const clothMat = new THREE.MeshStandardMaterial({ color: 0xc9a978, roughness: 1 });
 const turban = new THREE.Group();
-const cap = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.55), clothMat);
-const band = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.26, 10, 26), clothMat);
-band.rotation.x = Math.PI / 2; band.position.y = -0.15;
+const cap = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.62), clothMat);
+const band = new THREE.Mesh(new THREE.TorusGeometry(0.86, 0.14, 8, 24), clothMat);
+band.rotation.x = Math.PI / 2; band.position.y = -0.26;
 turban.add(cap); turban.add(band);
 turban.traverse(o => { if (o.isMesh) o.castShadow = true; });
 scene.add(turban);
@@ -142,10 +142,11 @@ if (cutlassG && hand) {
   const sb2 = new THREE.Box3().setFromObject(inner);
   const grip = new THREE.Vector3((sb2.min.x + sb2.max.x) / 2, sb2.min.y + (sb2.max.y - sb2.min.y) * 0.12, (sb2.min.z + sb2.max.z) / 2);
   inner.position.sub(grip);
+  inner.position.y += 0.05;
   swordWrap = new THREE.Group();
   swordWrap.add(inner);
   swordWrap.scale.setScalar(1 / S);
-  swordWrap.rotation.set(Math.PI * 0.5, 0, 0);
+  swordWrap.rotation.set(-0.25, 0, 0);
   hand.add(swordWrap);
 }
 
@@ -207,7 +208,7 @@ spots.forEach(([x, z, sc], i) => place(palms[i % 3], x, z, sc, Math.random() * 6
 [[-8, -6, 1], [9, 5, 0.9]].forEach(([x, z, sc]) => place('dead_tree', x, z, sc, Math.random() * 6.28));
 for (let i = 0; i < 22; i++) {
   const a = Math.random() * 6.28, r = 2 + Math.random() * 16;
-  place(Math.random() < 0.5 ? 'scrub' : 'grass_tuft', Math.cos(a) * r, Math.sin(a) * r, 0.3 + Math.random() * 0.45, Math.random() * 6.28);
+  place('scrub', Math.cos(a) * r, Math.sin(a) * r, 0.3 + Math.random() * 0.45, Math.random() * 6.28);
 }
 
 // ---------- حلقة الرسم ----------
@@ -225,12 +226,12 @@ function tick() {
   const dt = Math.min(clock.getDelta(), 0.05);
   mixer.update(dt);
   orbit += dt * 0.12;
-  cam.position.set(Math.sin(orbit) * 0.8 + 1.35, 1.55, Math.cos(orbit) * 0.8 + 2.45);
+  cam.position.set(Math.sin(orbit) * 0.55 + 0.95, 1.5, Math.cos(orbit) * 0.55 + 2.05);
   cam.lookAt(camTarget);
   if (head) {
     head.getWorldPosition(tmp);
-    turban.position.set(tmp.x, tmp.y + 0.165, tmp.z);
-    turban.scale.set(0.125, 0.115, 0.125);
+    turban.position.set(tmp.x, tmp.y + 0.135, tmp.z);
+    turban.scale.set(0.132, 0.098, 0.132);
     turban.rotation.y = model.rotation.y;
     tail.position.set(tmp.x - 0.06, tmp.y + 0.05, tmp.z - 0.11);
     tail.rotation.set(0.25, 0, 0.12);
