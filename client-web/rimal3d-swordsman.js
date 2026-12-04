@@ -110,18 +110,32 @@ const cam = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
 scene.add(new THREE.HemisphereLight(0xbfd6ea, 0x9a7a50, 0.55));
 const sun = new THREE.DirectionalLight(0xffe6bd, 3.1);
 sun.position.set(-9, 13, 7); sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.02;
-Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 1, far: 45 });
+sun.shadow.mapSize.set(3072, 3072);
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.035;
+Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 70 });
 scene.add(sun);
 
 const tl = new THREE.TextureLoader();
 const dif = tl.load('assets/ground/sand_diff.webp'); dif.colorSpace = THREE.SRGBColorSpace;
 const nor = tl.load('assets/ground/sand_nor.webp');
 for (const t of [dif, nor]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(14, 14); }
-const ground = new THREE.Mesh(new THREE.CircleGeometry(60, 48),
+// ---- تضاريس خفيفة: كثبان رملية هادية، مسطحة حوالين ساحة اللعب ----
+function terrainH(x, z) {
+  const d = Math.hypot(x, z);
+  const f = Math.min(1, Math.max(0, (d - 8.5) / 14));
+  if (f <= 0) return 0;
+  return f * (Math.sin(x * 0.075 + 1.3) * Math.cos(z * 0.09 - 0.6) * 1.05
+            + Math.sin(x * 0.17) * Math.cos(z * 0.15) * 0.45
+            + Math.sin(x * 0.40 + 2.1) * Math.sin(z * 0.36) * 0.13);
+}
+const gGeo = new THREE.PlaneGeometry(130, 130, 108, 108);
+gGeo.rotateX(-Math.PI / 2);
+{ const p = gGeo.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setY(i, terrainH(p.getX(i), p.getZ(i)));
+  gGeo.computeVertexNormals(); }
+const ground = new THREE.Mesh(gGeo,
   new THREE.MeshStandardMaterial({ map: dif, normalMap: nor, normalScale: new THREE.Vector2(0.55, 0.55), roughness: 0.95, metalness: 0 }));
-ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+ground.receiveShadow = true; scene.add(ground);
 
 // ---- سماء متدرّجة ----
 const R = (a, b) => a + Math.random() * (b - a);
@@ -154,37 +168,61 @@ async function decorate() {
   for (let i = 0; i < 16; i++) {
     const o = clone(palms[i % 3]); if (!o) continue;
     const a = (i / 16) * Math.PI * 2 + R(-0.18, 0.18), r = R(13, 34);
-    placeDecor(o, Math.sin(a) * r, Math.cos(a) * r, R(0.85, 1.25), R(0, 6.28), 0);
+    const px = Math.sin(a) * r, pz = Math.cos(a) * r;
+    placeDecor(o, px, pz, R(0.85, 1.25), R(0, 6.28), terrainH(px, pz) - 0.05);
   }
   // صخور
   for (let i = 0; i < 22; i++) {
     const o = clone(i % 3 === 0 ? 'boulder' : 'rock'); if (!o) continue;
     const a = R(0, 6.28), r = R(6.5, 40);
-    placeDecor(o, Math.sin(a) * r, Math.cos(a) * r, R(0.5, 1.6), R(0, 6.28), R(-0.05, 0.02));
+    const px = Math.sin(a) * r, pz = Math.cos(a) * r;
+    placeDecor(o, px, pz, R(0.5, 1.6), R(0, 6.28), terrainH(px, pz) + R(-0.08, -0.02));
   }
   // شجر ميت + مقبرة على جهة واحدة
   for (let i = 0; i < 7; i++) {
     const o = clone('dead_tree'); if (!o) continue;
     const a = 2.2 + R(-0.7, 0.7), r = R(9, 26);
-    placeDecor(o, Math.sin(a) * r, Math.cos(a) * r, R(0.7, 1.1), R(0, 6.28), 0);
+    const px = Math.sin(a) * r, pz = Math.cos(a) * r;
+    placeDecor(o, px, pz, R(0.7, 1.1), R(0, 6.28), terrainH(px, pz) - 0.06);
   }
   for (let i = 0; i < 9; i++) {
     const o = clone(i % 2 ? 'skull' : 'bones'); if (!o) continue;
     const a = 2.2 + R(-0.8, 0.8), r = R(5.5, 18);
-    placeDecor(o, Math.sin(a) * r, Math.cos(a) * r, R(0.5, 1.0), R(0, 6.28), 0);
+    const px = Math.sin(a) * r, pz = Math.cos(a) * r;
+    placeDecor(o, px, pz, R(0.5, 1.0), R(0, 6.28), terrainH(px, pz) + 0.01);
   }
   // عشب وشجيرات صغيرة
   for (let i = 0; i < 26; i++) {
     const o = clone(i % 3 === 0 ? 'scrub' : 'grass_tuft'); if (!o) continue;
     const a = R(0, 6.28), r = R(4.5, 32);
-    o.traverse(q => { if (q.isMesh && q.material) { const mm = q.material.clone(); mm.color = new THREE.Color(0x8f7d4e); q.material = mm; } });
-    placeDecor(o, Math.sin(a) * r, Math.cos(a) * r, R(0.28, 0.6), R(0, 6.28), 0);
+    const px = Math.sin(a) * r, pz = Math.cos(a) * r;
+    o.traverse(q => { if (q.isMesh && q.material) { const mm = q.material.clone(); mm.color = new THREE.Color(0xa89258); mm.map = null; mm.needsUpdate = true; q.material = mm; } });
+    placeDecor(o, px, pz, R(0.28, 0.6), R(0, 6.28), terrainH(px, pz) - 0.02);
   }
   // طريق ترابي
-  const pt = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 80, 1, 1),
-    new THREE.MeshStandardMaterial({ map: dif.clone(), color: 0xa98f6c, roughness: 1, transparent: true, opacity: 0.5, depthWrite: false }));
-  pt.material.map.repeat.set(0.9, 22); pt.material.map.needsUpdate = true;
-  pt.rotation.x = -Math.PI / 2; pt.rotation.z = 0.9; pt.position.set(0, 0.012, 0); pt.receiveShadow = true;
+  const pGeo = new THREE.PlaneGeometry(2.6, 78, 6, 90);
+  pGeo.rotateX(-Math.PI / 2); pGeo.rotateY(0.9);
+  { const p = pGeo.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setY(i, terrainH(p.getX(i), p.getZ(i)) + 0.04);
+    pGeo.computeVertexNormals(); }
+  // حواف ناعمة للطريق (alphaMap بيقرا القناة الخضراء: تدرّج رمادي)
+  const ac = document.createElement('canvas'); ac.width = 64; ac.height = 256;
+  const ax = ac.getContext('2d'); const img = ax.createImageData(64, 256);
+  for (let yy = 0; yy < 256; yy++) {
+    const fy = Math.min(1, Math.min(yy, 255 - yy) / 26);
+    for (let xx = 0; xx < 64; xx++) {
+      const fx = Math.min(1, Math.min(xx, 63 - xx) / 18);
+      const v = Math.round(255 * fx * fy);
+      const o = (yy * 64 + xx) * 4; img.data[o] = v; img.data[o + 1] = v; img.data[o + 2] = v; img.data[o + 3] = 255;
+    }
+  }
+  ax.putImageData(img, 0, 0);
+  const at = new THREE.CanvasTexture(ac);
+  const pmat = new THREE.MeshStandardMaterial({ map: dif.clone(), color: 0xb2966f, roughness: 1, transparent: true, opacity: 0.32, depthWrite: false, alphaMap: at });
+  pmat.map.repeat.set(0.9, 22); pmat.map.needsUpdate = true;
+  pmat.polygonOffset = true; pmat.polygonOffsetFactor = -2;
+  const pt = new THREE.Mesh(pGeo, pmat);
+  pt.receiveShadow = true; pt.renderOrder = 1;
   scene.add(pt);
   decorDone.v = true;
 }
