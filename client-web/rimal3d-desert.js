@@ -189,6 +189,81 @@ for (const n of first) {
 }
 play(clips.has('Idle_Loop') ? 'Idle_Loop' : 'Jog_Fwd_Loop');
 
+
+// ---------- دمية تدريب بيتحسب عليها ضرر ----------
+const dummy = new THREE.Group();
+const woodMat = new THREE.MeshStandardMaterial({ color: 0x6b4a2a, roughness: 1 });
+const sackMat = new THREE.MeshStandardMaterial({ color: 0xa8865c, roughness: 1 });
+const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 1.15, 12), woodMat);
+post.position.y = 0.58;
+const arms = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.08, 0.08), woodMat);
+arms.position.y = 0.95;
+const sack = new THREE.Mesh(new THREE.CapsuleGeometry(0.19, 0.42, 6, 12), sackMat);
+sack.position.y = 0.78;
+const base = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.12, 14), woodMat);
+base.position.y = 0.06;
+dummy.add(post, arms, sack, base);
+dummy.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+dummy.position.set(1.55, 0, 0.35);
+dummy.rotation.y = -0.55;
+scene.add(dummy);
+
+const MAXHP = 120;
+let hp = MAXHP;
+const hud = document.createElement('div');
+hud.id = 'hud';
+hud.innerHTML = '<b>دمية التدريب</b><div id="hpwrap"><div id="hpbar"></div></div><span id="hptext"></span>';
+document.body.appendChild(hud);
+const style = document.createElement('style');
+style.textContent = `#hud{position:fixed;top:86px;right:14px;background:rgba(24,16,8,.72);border:1px solid rgba(240,196,110,.45);border-radius:10px;padding:8px 12px;font-size:12px;color:#f4e9d4;text-align:right}
+#hpwrap{width:150px;height:9px;background:#2a1c10;border-radius:5px;overflow:hidden;margin:5px 0 3px}
+#hpbar{height:100%;width:100%;background:linear-gradient(90deg,#e0574a,#e8b64c);transition:width .18s}
+.dmg{position:fixed;font-weight:bold;font-size:22px;color:#ffd27a;text-shadow:0 2px 6px #000;pointer-events:none;transition:transform .8s ease-out,opacity .8s}`;
+document.head.appendChild(style);
+const hpbar = hud.querySelector('#hpbar'), hptext = hud.querySelector('#hptext');
+function updHud() { hpbar.style.width = Math.max(0, hp / MAXHP * 100) + '%'; hptext.textContent = Math.max(0, hp) + ' / ' + MAXHP; }
+updHud();
+
+const dummyPos = new THREE.Vector3();
+function popDamage(v) {
+  dummy.getWorldPosition(dummyPos);
+  const p = dummyPos.clone(); p.y += 1.35;
+  p.project(cam);
+  const el = document.createElement('div');
+  el.className = 'dmg';
+  el.textContent = '-' + v;
+  el.style.left = ((p.x * 0.5 + 0.5) * innerWidth - 12) + 'px';
+  el.style.top = ((-p.y * 0.5 + 0.5) * innerHeight - 10) + 'px';
+  document.body.appendChild(el);
+  requestAnimationFrame(() => { el.style.transform = 'translateY(-46px)'; el.style.opacity = '0'; });
+  setTimeout(() => el.remove(), 850);
+}
+let hitTimer = null, busy = false;
+function strike() {
+  if (busy) return;
+  busy = true;
+  play('Sword_Regular_A', 0.1);
+  clearTimeout(hitTimer);
+  hitTimer = setTimeout(() => {
+    const dmg = 14 + Math.floor(Math.random() * 12);
+    hp -= dmg;
+    popDamage(dmg);
+    updHud();
+    sack.rotation.z = 0.25; dummy.rotation.y = -0.42;
+    setTimeout(() => { sack.rotation.z = 0; dummy.rotation.y = -0.55; }, 180);
+    if (hp <= 0) {
+      hp = MAXHP;
+      setTimeout(() => { updHud(); }, 700);
+    }
+    setTimeout(() => { busy = false; play('Idle_Loop', 0.2); }, 420);
+  }, 260);
+}
+const hitBtn = document.createElement('button');
+hitBtn.textContent = 'اضرب الدمية';
+hitBtn.style.background = '#a8412f';
+hitBtn.onclick = strike;
+bar.appendChild(hitBtn);
+
 // ---------- ديكور ----------
 const decorNames = ['palm', 'palm_a', 'palm_b', 'rock', 'boulder', 'dead_tree', 'scrub'];
 const decor = {};
@@ -240,6 +315,7 @@ tick();
 
 window.RD = {
   play,
+  strike,
   clips: [...clips.keys()],
   cam(p, t) { cam.position.set(p[0], p[1], p[2]); if (t) camTarget.set(t[0], t[1], t[2]); },
   info() {
