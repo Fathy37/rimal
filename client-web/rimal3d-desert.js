@@ -352,3 +352,149 @@ window.RD = {
     return { rawH: +rawH.toFixed(2), S: +S.toFixed(4), min: b.min.toArray().map(v => +v.toFixed(2)), max: b.max.toArray().map(v => +v.toFixed(2)), hasHand: !!hand, sword: !!swordWrap, meshes: names };
   },
 };
+
+// ---------- شبكة: اللاعب ككيان على السيرفر ----------
+const hero = new THREE.Group();
+scene.add(hero);
+hero.add(model);
+
+const net = { ws: null, me: null, map: { w: 0, h: 0 }, target: { x: 0, z: 0 }, hp: 0, mhp: 0, players: new Map(), connected: false };
+const TILE = 0.55;
+const toWorld = (x, y) => ({ wx: (x - net.map.w / 2) * TILE, wz: (y - net.map.h / 2) * TILE });
+
+const netHud = document.createElement('div');
+netHud.style.cssText = 'position:fixed;top:152px;right:14px;background:rgba(24,16,8,.75);border:1px solid rgba(240,196,110,.45);border-radius:10px;padding:8px 12px;font-size:12px;color:#f4e9d4;text-align:right;line-height:1.7;min-width:170px';
+document.body.appendChild(netHud);
+netHud.innerHTML = 'بنتصل بالسيرفر...';
+
+function remoteMesh(p) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.27, 0.95, 6, 12),
+    new THREE.MeshStandardMaterial({ color: 0x7a5230, roughness: 0.9 }));
+  body.position.y = 0.92; body.castShadow = true; g.add(body);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 12),
+    new THREE.MeshStandardMaterial({ color: 0xc79a6a, roughness: 0.8 }));
+  head.position.y = 1.62; head.castShadow = true; g.add(head);
+  const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(0, 8, 256, 48);
+  ctx.fillStyle = '#ffe0a8'; ctx.font = 'bold 32px Tahoma'; ctx.textAlign = 'center';
+  ctx.fillText(p.n, 128, 45);
+  const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthTest: false }));
+  spr.position.y = 2.15; spr.scale.set(1.7, 0.42, 1); g.add(spr);
+  scene.add(g);
+  return g;
+}
+
+function netHudUpdate() {
+  const me = net.me && net.players.get(net.me);
+  const pos = me ? '(' + me.x + ',' + me.y + ')' : '—';
+  netHud.innerHTML = (net.connected ? 'متصل بالسيرفر' : 'مش متصل') +
+    '<br>اسمك: ' + (me ? me.n : '—') +
+    '<br>صحتك: <b>' + (me ? me.hp + ' / ' + me.mhp : '—') + '</b>' +
+    '<br>موقعك على السيرفر: ' + pos +
+    '<br>لاعبين في العالم: ' + net.players.size;
+}
+
+function handleNet(m) {
+  if (m.t === 'map') { net.map = { w: m.w, h: m.h }; }
+  else if (m.t === 'entered') { net.me = m.you; }
+  else if (m.t === 'snap') {
+    const seen = new Set();
+    for (const p of m.ps) {
+      seen.add(p.id);
+      const w = toWorld(p.x, p.y);
+      const rec = net.players.get(p.id) || { x: p.x, y: p.y, hp: p.hp, mhp: p.mhp, n: p.n, mesh: null, wx: w.wx, wz: w.wz };
+      rec.x = p.x; rec.y = p.y; rec.hp = p.hp; rec.mhp = p.mhp; rec.n = p.n; rec.wx = w.wx; rec.wz = w.wz; rec.dead = p.dead;
+      if (p.id !== net.me && !rec.mesh) rec.mesh = remoteMesh(p);
+      net.players.set(p.id, rec);
+      if (p.id === net.me) { net.target.x = w.wx; net.target.z = w.wz; net.hp = p.hp; net.mhp = p.mhp; }
+    }
+    for (const [id, rec] of net.players) if (!seen.has(id)) { if (rec.mesh) scene.remove(rec.mesh); net.players.delete(id); }
+    netHudUpdate();
+  } else if (m.t === 'ev') {
+    if (m.k === 'pvp_hit') { flashText('-' + m.dmg + ' على ' + m.n); }
+    else if (m.k === 'down') { flashText(m.n + ' وقع'); }
+    else if (m.k === 'join') { flashText(m.n + ' دخل العالم'); }
+  }
+}
+
+const flash = document.createElement('div');
+flash.style.cssText = 'position:fixed;bottom:120px;left:0;right:0;text-align:center;font-size:15px;color:#ffd27a;text-shadow:0 2px 6px #000;opacity:0;transition:opacity .25s;pointer-events:none';
+document.body.appendChild(flash);
+let flashTimer = null;
+function flashText(t) {
+  flash.textContent = t; flash.style.opacity = '1';
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => { flash.style.opacity = '0'; }, 1600);
+}
+
+function connect() {
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const ws = new WebSocket(proto + '//' + location.host + '/ws');
+  net.ws = ws;
+  ws.onopen = () => {
+    net.connected = true;
+    ws.send(JSON.stringify({ t: 'guest', name: 'لاعب' + Math.floor(10 + Math.random() * 89) }));
+    netHudUpdate();
+  };
+  ws.onclose = () => { net.connected = false; netHudUpdate(); setTimeout(connect, 2500); };
+  ws.onerror = () => { };
+  ws.onmessage = ev => { try { handleNet(JSON.parse(ev.data)); } catch (e) { } };
+}
+connect();
+
+const keys = {};
+addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; });
+addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+let lastMove = 0;
+function moveTick(ts) {
+  if (ts - lastMove > 150 && net.ws && net.ws.readyState === 1) {
+    let dx = 0, dy = 0;
+    if (keys['w'] || keys['arrowup']) dy = -1;
+    else if (keys['s'] || keys['arrowdown']) dy = 1;
+    else if (keys['a'] || keys['arrowleft']) dx = -1;
+    else if (keys['d'] || keys['arrowright']) dx = 1;
+    if (dx || dy) {
+      lastMove = ts;
+      net.ws.send(JSON.stringify({ t: 'move', dx, dy }));
+      play('Walk_Loop', 0.12);
+    }
+  }
+  requestAnimationFrame(moveTick);
+}
+requestAnimationFrame(moveTick);
+
+function netAttack() {
+  if (net.ws && net.ws.readyState === 1) {
+    net.ws.send(JSON.stringify({ t: 'attack' }));
+    play('Sword_Regular_A', 0.1);
+  }
+}
+const atkBtn = document.createElement('button');
+atkBtn.textContent = 'اهجم على أقرب لاعب';
+atkBtn.style.background = '#8a3a2a';
+atkBtn.onclick = netAttack;
+bar.appendChild(atkBtn);
+
+const heroLerp = () => {
+  hero.position.x += (net.target.x - hero.position.x) * 0.25;
+  hero.position.z += (net.target.z - hero.position.z) * 0.25;
+  for (const rec of net.players.values()) {
+    if (!rec.mesh) continue;
+    rec.mesh.position.x += (rec.wx - rec.mesh.position.x) * 0.25;
+    rec.mesh.position.z += (rec.wz - rec.mesh.position.z) * 0.25;
+    rec.mesh.rotation.y = Math.atan2(hero.position.x - rec.mesh.position.x, hero.position.z - rec.mesh.position.z);
+  }
+  camTarget.set(hero.position.x, 1.0, hero.position.z);
+  cam.position.x = hero.position.x + Math.sin(orbit) * 0.55 + 0.95;
+  cam.position.z = hero.position.z + Math.cos(orbit) * 0.55 + 2.05;
+  requestAnimationFrame(heroLerp);
+};
+requestAnimationFrame(heroLerp);
+
+window.RD.net = {
+  move(dx, dy) { if (net.ws && net.ws.readyState === 1) { net.ws.send(JSON.stringify({ t: 'move', dx, dy })); play('Walk_Loop', 0.12); } },
+  attack: netAttack,
+  state() { const me = net.me && net.players.get(net.me); return { connected: net.connected, me: net.me, players: [...net.players.values()].map(p => ({ id: p.id, n: p.n, x: p.x, y: p.y, hp: p.hp, mhp: p.mhp })), map: net.map, hero: [hero.position.x, hero.position.z] }; },
+};

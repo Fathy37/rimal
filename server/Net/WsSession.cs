@@ -127,6 +127,16 @@ public sealed class WsSession
 
         switch (type)
         {
+            case "guest":
+                {
+                    if (Player != null) { Send(new { t = "ok", what = "guest" }); break; }
+                    string gname = GetStr(msg, "name");
+                    if (string.IsNullOrWhiteSpace(gname)) gname = "ضيف" + _server.AllocatePlayerId();
+                    SpawnPlayer(gname, "Blade", 1, 0);
+                    Send(new { t = "ok", what = "guest" });
+                    EnterWorld();
+                    break;
+                }
             case "register":
                 {
                     string user = GetStr(msg, "user"), pass = GetStr(msg, "pass");

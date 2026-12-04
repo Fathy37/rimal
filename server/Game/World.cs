@@ -150,7 +150,23 @@ public sealed class World
                         return;
                     }
                     var target = NearestMob(p, cp.Range);
-                    if (target == null) return;
+                    if (target == null)
+                    {
+                        // مبارزة في العالم المفتوح: أقرب لاعب تاني في المدى
+                        WsSession? victim = null;
+                        double best = double.MaxValue;
+                        foreach (var s2 in _entered.ToArray())
+                        {
+                            if (s2 == session || s2.Player == null || s2.Player.Dead) continue;
+                            double d = Dist(p, s2.Player);
+                            if (d <= cp.Range + 0.5 && d < best) { best = d; victim = s2; }
+                        }
+                        if (victim == null) return;
+                        p.LastAttackMs = now;
+                        int dmg3 = _rng.Next(cp.DmgMin, cp.DmgMax + 1) + p.Level * 2;
+                        HitPlayerOpen(session, victim, dmg3, now);
+                        return;
+                    }
                     p.LastAttackMs = now;
                     int dmg2 = _rng.Next(cp.DmgMin, cp.DmgMax + 1) + p.Level * 2;
                     HitMob(session, target, dmg2, "hit");
@@ -268,6 +284,23 @@ public sealed class World
         pa.X = ArenaA.x; pa.Y = ArenaA.y; pa.Hp = pa.MaxHp; pa.Dead = false;
         pb.X = ArenaB.x; pb.Y = ArenaB.y; pb.Hp = pb.MaxHp; pb.Dead = false;
         Broadcast(new { t = "ev", k = "arena_start", a = pa.Name, b = pb.Name });
+    }
+
+    /// <summary>ضربة لاعب للاعب في العالم المفتوح (مش محتاجة أرينا).</summary>
+    private void HitPlayerOpen(WsSession from, WsSession target, int dmg, long now)
+    {
+        var p = target.Player!;
+        if (p.Dead) return;
+        p.Hp -= dmg;
+        p.LastDamageMs = now;
+        Broadcast(new { t = "ev", k = "pvp_hit", n = p.Name, dmg, hp = Math.Max(p.Hp, 0), by = from.Player!.Name });
+        if (p.Hp <= 0)
+        {
+            p.Hp = 0;
+            p.Dead = true;
+            p.RespawnAtMs = now + PlayerRespawnMs;
+            Broadcast(new { t = "ev", k = "down", n = p.Name, by = from.Player!.Name });
+        }
     }
 
     private void HitPlayer(WsSession from, WsSession target, int dmg, string kind, long now)
