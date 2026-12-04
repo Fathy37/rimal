@@ -28,7 +28,7 @@ string dataDir = Environment.GetEnvironmentVariable("RIMAL_DATA")
     ?? Path.Combine(Directory.GetCurrentDirectory(), "data");
 
 var store = new SaveStore(Path.Combine(dataDir, "accounts.json"));
-var server = new GameServer(webRoot, store);
+var server = new GameServer(webRoot, store, dataDir);
 
 Console.WriteLine($"Rimal server");
 Console.WriteLine($"  web root : {webRoot}");

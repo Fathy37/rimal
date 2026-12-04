@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.WebSockets;
 using System.Text;
+using System.Text.Json;
 using Rimal.Server.Data;
 using Rimal.Server.Game;
 
@@ -15,14 +16,16 @@ public sealed class GameServer
     private readonly string _webRoot;
     private readonly SaveStore _store;
     private readonly World _world = new();
+    private readonly DummyTarget _dummy;
     private readonly List<WsSession> _sessions = new();
     private readonly object _sessionsGate = new();
     private int _nextPlayerId = 1;
 
-    public GameServer(string webRoot, SaveStore store)
+    public GameServer(string webRoot, SaveStore store, string dataDir)
     {
         _webRoot = webRoot;
         _store = store;
+        _dummy = new DummyTarget(dataDir);
     }
 
     public int AllocatePlayerId() => Interlocked.Increment(ref _nextPlayerId) - 1;
@@ -80,6 +83,11 @@ public sealed class GameServer
                 }
                 return;
             }
+            if ((ctx.Request.Url?.AbsolutePath ?? "").StartsWith("/api/"))
+            {
+                await HandleApiAsync(ctx);
+                return;
+            }
             ServeStatic(ctx);
         }
         catch (Exception ex)
@@ -87,6 +95,35 @@ public sealed class GameServer
             Console.WriteLine($"request error: {ex.Message}");
             try { ctx.Response.StatusCode = 500; ctx.Response.Close(); } catch { }
         }
+    }
+
+    private async Task HandleApiAsync(HttpListenerContext ctx)
+    {
+        string path = ctx.Request.Url?.AbsolutePath ?? "";
+        object? payload = null;
+        int status = 200;
+
+        if (path == "/api/dummy" && ctx.Request.HttpMethod == "GET")
+        {
+            payload = _dummy.State();
+        }
+        else if (path == "/api/dummy/hit" && ctx.Request.HttpMethod == "POST")
+        {
+            payload = _dummy.Hit();
+        }
+        else
+        {
+            status = 404;
+            payload = new { error = "not found" };
+        }
+
+        byte[] body = JsonSerializer.SerializeToUtf8Bytes(payload);
+        ctx.Response.StatusCode = status;
+        ctx.Response.ContentType = "application/json; charset=utf-8";
+        ctx.Response.Headers["Cache-Control"] = "no-store";
+        ctx.Response.ContentLength64 = body.Length;
+        await ctx.Response.OutputStream.WriteAsync(body);
+        ctx.Response.Close();
     }
 
     private static readonly Dictionary<string, string> ContentTypes = new()

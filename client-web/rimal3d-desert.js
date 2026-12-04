@@ -224,6 +224,7 @@ document.head.appendChild(style);
 const hpbar = hud.querySelector('#hpbar'), hptext = hud.querySelector('#hptext');
 function updHud() { hpbar.style.width = Math.max(0, hp / MAXHP * 100) + '%'; hptext.innerHTML = '<span dir="ltr">' + Math.max(0, hp) + ' / ' + MAXHP + '</span>'; }
 updHud();
+syncDummy();
 
 const dummyPos = new THREE.Vector3();
 function popDamage(v) {
@@ -240,23 +241,49 @@ function popDamage(v) {
   setTimeout(() => el.remove(), 850);
 }
 let hitTimer = null, busy = false;
-function strike() {
+const srvLine = document.createElement('div');
+srvLine.style.cssText = 'font-size:10px;opacity:.85;margin-top:4px';
+srvLine.textContent = 'حالة الدمية من السيرفر...';
+hud.appendChild(srvLine);
+let lastServer = null;
+
+async function syncDummy() {
+  try {
+    const r = await fetch('/api/dummy', { cache: 'no-store' });
+    if (!r.ok) throw new Error('http ' + r.status);
+    const st = await r.json();
+    hp = st.hp; lastServer = st;
+    srvLine.textContent = 'من السيرفر: ' + st.hp + '/' + st.maxHp + ' • ضربات ' + st.hits;
+    updHud();
+  } catch (e) {
+    srvLine.textContent = 'السيرفر مش متاح — حساب محلي مؤقت';
+  }
+}
+
+async function strike() {
   if (busy) return;
   busy = true;
   play('Sword_Regular_A', 0.1);
   clearTimeout(hitTimer);
-  hitTimer = setTimeout(() => {
-    const dmg = 14 + Math.floor(Math.random() * 12);
-    hp -= dmg;
+  hitTimer = setTimeout(async () => {
+    let dmg = null, fromServer = false;
+    try {
+      const r = await fetch('/api/dummy/hit', { method: 'POST', cache: 'no-store' });
+      if (!r.ok) throw new Error('http ' + r.status);
+      const st = await r.json();
+      dmg = st.lastDamage; hp = st.hp; fromServer = true; lastServer = st;
+      srvLine.textContent = 'من السيرفر: ' + st.hp + '/' + st.maxHp + ' • ضربات ' + st.hits + (st.reset ? ' • الدمية اتصلحت' : '');
+    } catch (e) {
+      dmg = 14 + Math.floor(Math.random() * 12);
+      hp = Math.max(0, hp - dmg);
+      srvLine.textContent = 'السيرفر مش متاح — حساب محلي مؤقت';
+    }
     popDamage(dmg);
     updHud();
-    sack.rotation.z = 0.25; dummy.rotation.y = -0.42;
+    sack.rotation.z = 0.25; dummy.rotation.y = -0.77;
     setTimeout(() => { sack.rotation.z = 0; dummy.rotation.y = -0.9; }, 180);
-    if (hp <= 0) {
-      hp = MAXHP;
-      setTimeout(() => { updHud(); }, 700);
-    }
     setTimeout(() => { busy = false; play('Idle_Loop', 0.2); }, 420);
+    window.__lastHitFromServer = fromServer;
   }, 260);
 }
 const hitBtn = document.createElement('button');
