@@ -68,3 +68,8 @@ Three.js r160 (`client-web/vendor/three.module.js`, `GLTFLoader.js`,
   and trail effects). No third-party assets beyond those listed above.
 - **Hero roster page** (rimal3d-roster.js/html): original code. 8 hero outfits (garment shells cut from the CC0 UBC male/female bodies), procedural gear (shields, bows, staffs, drum) and skill VFX are built in code. Animations are retargeted CC0 Quaternius clips. Non-star skills are placeholders.
 - **Swordsman page** (rimal3d-swordsman.js/html): outfit is `moc_Male_Ranger.glb` (recoloured indigo in a shader, head from the CC0 UBC male in `ubc_male.glb`) from Quaternius "Modular Character Outfits - Fantasy [Standard]", CC0 1.0 (https://quaternius.itch.io/modular-character-outfits-fantasy), textured PBR, same rig as UBC. Animations: Quaternius Universal Animation Library, CC0. The scimitar, scabbard, blade trail, runes and all skill effects are original code. Three.js is MIT.
+
+## Swordsman page additions
+- Universal Animation Library 1 and 2 (Quaternius, CC0): quaternius.itch.io/universal-animation-library, quaternius.itch.io/universal-animation-library-2 (ual1.glb, ual2.glb)
+- Hair, beard and eyebrows from Universal Base Characters (Quaternius, CC0): hair_*.glb
+- 3D Fantasy Weapons Pack by polyyai (CC0, AI-generated per its readme): polyyai.itch.io/3d-fantasy-weapons-pack (w_katana.glb, w_falchion.glb, w_cutlass.glb, w_longsword.glb unused)
