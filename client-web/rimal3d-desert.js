@@ -94,30 +94,33 @@ const PALETTE = [
 ];
 model.traverse(o => {
   if (!o.isMesh || !o.material) return;
+  const skin = /Face|Eye|Hair/i.test(o.name);
   const mats = Array.isArray(o.material) ? o.material : [o.material];
   o.material = mats.map(m => {
-    const n = new THREE.MeshStandardMaterial({
-      map: m.map || null, color: 0xb08553, roughness: 0.95, metalness: 0.0,
-      skinning: true,
+    let col = 0xb98f5d;
+    for (const [re, c] of PALETTE) if (re.test(o.name)) { col = c; break; }
+    return new THREE.MeshStandardMaterial({
+      map: skin ? (m.map || null) : null,
+      color: skin ? 0xffffff : col,
+      roughness: skin ? 0.65 : 0.92, metalness: 0.0,
     });
-    for (const [re, col] of PALETTE) if (re.test(o.name)) { n.color.setHex(col); break; }
-    if (/Face|Eye|Hair/i.test(o.name)) { n.color.setHex(0xffffff); n.roughness = 0.7; }
-    return n;
   });
   if (o.material.length === 1) o.material = o.material[0];
 });
 
 // عمامة على الراس
 const head = model.getObjectByName('head') || model.getObjectByName('Head');
-const turban = new THREE.Mesh(
-  new THREE.SphereGeometry(1, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.62),
-  new THREE.MeshStandardMaterial({ color: 0xd9c49a, roughness: 1 })
-);
-turban.castShadow = true;
+const clothMat = new THREE.MeshStandardMaterial({ color: 0xc9a978, roughness: 1 });
+const turban = new THREE.Group();
+const cap = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.55), clothMat);
+const band = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.26, 10, 26), clothMat);
+band.rotation.x = Math.PI / 2; band.position.y = -0.15;
+turban.add(cap); turban.add(band);
+turban.traverse(o => { if (o.isMesh) o.castShadow = true; });
 scene.add(turban);
 const tail = new THREE.Mesh(
-  new THREE.CylinderGeometry(0.10, 0.16, 0.42, 14, 1, true),
-  new THREE.MeshStandardMaterial({ color: 0xcbb388, roughness: 1, side: THREE.DoubleSide })
+  new THREE.CylinderGeometry(0.055, 0.10, 0.40, 12, 1, true),
+  new THREE.MeshStandardMaterial({ color: 0xbf9d6d, roughness: 1, side: THREE.DoubleSide })
 );
 tail.castShadow = true;
 scene.add(tail);
@@ -128,11 +131,21 @@ let swordWrap = null;
 if (cutlassG && hand) {
   const sword = cutlassG.scene;
   sword.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
+  const inner = new THREE.Group();
+  inner.add(sword);
+  const sb = new THREE.Box3().setFromObject(sword);
+  const sz = sb.getSize(new THREE.Vector3());
+  if (sz.y >= sz.x && sz.y >= sz.z) inner.rotation.set(0, 0, 0);
+  else if (sz.x >= sz.z) inner.rotation.set(0, 0, Math.PI / 2);
+  else inner.rotation.set(-Math.PI / 2, 0, 0);
+  inner.updateMatrixWorld(true);
+  const sb2 = new THREE.Box3().setFromObject(inner);
+  const grip = new THREE.Vector3((sb2.min.x + sb2.max.x) / 2, sb2.min.y + (sb2.max.y - sb2.min.y) * 0.12, (sb2.min.z + sb2.max.z) / 2);
+  inner.position.sub(grip);
   swordWrap = new THREE.Group();
-  swordWrap.add(sword);
+  swordWrap.add(inner);
   swordWrap.scale.setScalar(1 / S);
-  swordWrap.position.set(0, 0, 0);
-  swordWrap.rotation.set(0, 0, 0);
+  swordWrap.rotation.set(Math.PI * 0.5, 0, 0);
   hand.add(swordWrap);
 }
 
@@ -194,7 +207,7 @@ spots.forEach(([x, z, sc], i) => place(palms[i % 3], x, z, sc, Math.random() * 6
 [[-8, -6, 1], [9, 5, 0.9]].forEach(([x, z, sc]) => place('dead_tree', x, z, sc, Math.random() * 6.28));
 for (let i = 0; i < 22; i++) {
   const a = Math.random() * 6.28, r = 2 + Math.random() * 16;
-  place(Math.random() < 0.5 ? 'scrub' : 'grass_tuft', Math.cos(a) * r, Math.sin(a) * r, 0.6 + Math.random() * 0.9, Math.random() * 6.28);
+  place(Math.random() < 0.5 ? 'scrub' : 'grass_tuft', Math.cos(a) * r, Math.sin(a) * r, 0.3 + Math.random() * 0.45, Math.random() * 6.28);
 }
 
 // ---------- حلقة الرسم ----------
@@ -212,15 +225,15 @@ function tick() {
   const dt = Math.min(clock.getDelta(), 0.05);
   mixer.update(dt);
   orbit += dt * 0.12;
-  cam.position.set(Math.sin(orbit) * 1.1 + 2.0, 1.75, Math.cos(orbit) * 1.1 + 3.3);
+  cam.position.set(Math.sin(orbit) * 0.8 + 1.35, 1.55, Math.cos(orbit) * 0.8 + 2.45);
   cam.lookAt(camTarget);
   if (head) {
     head.getWorldPosition(tmp);
-    const hs = 0.115;
-    turban.position.set(tmp.x, tmp.y + 0.075, tmp.z);
-    turban.scale.set(hs * 1.15, hs, hs * 1.15);
+    turban.position.set(tmp.x, tmp.y + 0.165, tmp.z);
+    turban.scale.set(0.125, 0.115, 0.125);
     turban.rotation.y = model.rotation.y;
-    tail.position.set(tmp.x - 0.05, tmp.y + 0.02, tmp.z - 0.10);
+    tail.position.set(tmp.x - 0.06, tmp.y + 0.05, tmp.z - 0.11);
+    tail.rotation.set(0.25, 0, 0.12);
     tail.scale.set(1, 1, 1);
   }
   renderer.render(scene, cam);
