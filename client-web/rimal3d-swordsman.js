@@ -43,6 +43,54 @@ function retargetClip(clip, pass) {
 }
 
 
+// ---- ريتارجت بالدوران العالمي: بيحوّل أنيميشن UAL (محاور عظام مختلفة) لهيكل MakeHuman
+function boneList(sc) { const a = []; sc.traverse(n => { if (n.isBone) a.push(n); }); return a; }
+function captureRest(sc) {
+  sc.updateMatrixWorld(true); const R = new Map();
+  for (const b of boneList(sc)) { const q = new THREE.Quaternion(), pos = new THREE.Vector3(), sc2 = new THREE.Vector3(); b.matrixWorld.decompose(pos, q, sc2); R.set(b, { wq: q, wp: pos, lq: b.quaternion.clone(), lp: b.position.clone(), mw: b.matrixWorld.clone() }); }
+  sc.userData.rest = R; return R;
+}
+function parentQ(b, R) { return b.parent && R.has(b.parent) ? R.get(b.parent).wq : (() => { const q = new THREE.Quaternion(); b.parent && b.parent.matrixWorld.decompose(new THREE.Vector3(), q, new THREE.Vector3()); return q; })(); }
+function retargetWorld(clip, srcScene, tgtScene) {
+  const SR = srcScene.userData.rest || captureRest(srcScene), TR = tgtScene.userData.rest || captureRest(tgtScene);
+  const sb = boneList(srcScene), tb = boneList(tgtScene); const S = {}; sb.forEach(b => S[b.name.toLowerCase()] = b);
+  const qi = {}; let pi = null, times = null;
+  for (const t of clip.tracks) { const d = t.name.lastIndexOf('.'), n = t.name.slice(0, d).toLowerCase(), pr = t.name.slice(d + 1);
+    if (pr === 'quaternion') { qi[n] = t.createInterpolant(); if (!times || t.times.length > times.length) times = t.times; } else if (pr === 'position' && n === 'pelvis') pi = t.createInterpolant(); }
+  if (!times) return null;
+  const tgtPel = tb.find(b => b.name === 'pelvis'), srcPel = S['pelvis'];
+  const kH = tgtPel && srcPel ? TR.get(tgtPel).wp.y / Math.max(1e-3, SR.get(srcPel).wp.y) : 1;
+  const out = {}; tb.forEach(b => out[b.name] = []); const posOut = [];
+  // تصحيح وضع الراحة: أدّي عظام الدراع والرجل نفس اتجاه وضع الراحة في المصدر (T-pose)
+  const fixQ = new Map(); const TBn = {}; tb.forEach(b => TBn[b.name] = b);
+  const dirOf = (R, a, b2) => R.get(b2).wp.clone().sub(R.get(a).wp).normalize();
+  for (const sd of ['l', 'r']) for (const [a, c, re] of [['upperarm', 'lowerarm', /^(upperarm|lowerarm|hand|index|middle|ring|pinky|thumb)/], ['thigh', 'calf', /^(thigh|calf|foot|ball)/]]) {
+    const ta = TBn[a + '_' + sd], tc = TBn[c + '_' + sd], sa = S[a + '_' + sd], sc2 = S[c + '_' + sd]; if (!ta || !tc || !sa || !sc2) continue;
+    const q = new THREE.Quaternion().setFromUnitVectors(dirOf(TR, ta, tc), dirOf(SR, sa, sc2));
+    fixQ.set(ta, q);
+  }
+  const tmp = new THREE.Quaternion(), inv = new THREE.Quaternion();
+  for (let f = 0; f < times.length; f++) {
+    const t = times[f]; const SW = new Map(), TW = new Map(), LS = new Map();
+    for (const b of sb) { const it = qi[b.name.toLowerCase()]; const lq = it ? new THREE.Quaternion().fromArray(it.evaluate(t)) : SR.get(b).lq; LS.set(b, lq); const pw = SW.get(b.parent); SW.set(b, (pw ? pw.clone() : parentQ(b, SR)).multiply(lq)); }
+    for (const b of tb) {
+      const s = S[b.name.toLowerCase()]; const pw = TW.get(b.parent) || parentQ(b, TR); let wq;
+      let lq; if (s) { lq = TR.get(b).lq.clone().multiply(inv.copy(SR.get(s).lq).invert().multiply(LS.get(s))); } else lq = TR.get(b).lq.clone();
+      wq = pw.clone().multiply(lq);
+      TW.set(b, wq); out[b.name].push(lq.x, lq.y, lq.z, lq.w);
+    }
+    if (pi && tgtPel && srcPel) {
+      const lp = new THREE.Vector3().fromArray(pi.evaluate(t)); const wpS = lp.applyMatrix4(SR.has(srcPel.parent) ? SR.get(srcPel.parent).mw : srcPel.parent.matrixWorld);
+      const d = wpS.sub(SR.get(srcPel).wp).multiplyScalar(kH); const wpT = TR.get(tgtPel).wp.clone().add(d);
+      const l = wpT.applyMatrix4(new THREE.Matrix4().copy(TR.has(tgtPel.parent) ? TR.get(tgtPel.parent).mw : tgtPel.parent.matrixWorld).invert()); posOut.push(l.x, l.y, l.z);
+    }
+  }
+  const tracks = []; const ts = Array.from(times);
+  for (const b of tb) { if (!S[b.name.toLowerCase()] && b.name !== 'pelvis') continue; tracks.push(new THREE.QuaternionKeyframeTrack(b.name + '.quaternion', ts, out[b.name])); }
+  if (posOut.length) tracks.push(new THREE.VectorKeyframeTrack('pelvis.position', ts, posOut));
+  return new THREE.AnimationClip(clip.name, clip.duration, tracks);
+}
+
 const loader = new GLTFLoader();
 loader.setMeshoptDecoder(MeshoptDecoder);
 const load = u => new Promise((res, rej) => loader.load(u, res, undefined, rej));
@@ -154,7 +202,7 @@ const METAL = (c, r = 0.25, m = 1) => M(c, r, m, { envMap: envTex(), envMapInten
 
 // نوع الجسم + تفاصيل اللبس + السلاح + المهارات (النص من ورقة التصميم، الباقي مقترح مننا)
 const HEROES = [
-  { id: 'sayyaf', name: 'السياف', role: 'ضرر قريب سريع', body: 'male', model: 'moc_Male_Ranger', flip: true, tint: 'indigo',
+  { id: 'sayyaf', name: 'السياف', role: 'ضرر قريب سريع', body: 'male', model: 'hero_ual', flip: false, tint: 'none',
     look: { tunic: 0x2b3f63, pants: 0xe2d6b8, boots: 0x3a2616, sash: 0xb3262e, wrap: 0xb3262e, hem: 0.33, sleeves: true, head: 'band', cloth: true },
     gear: ['sword', 'scabbard'],
     skills: [
@@ -355,37 +403,95 @@ const dummies = [];
 function front(d, y = 1.1) { return { x: heroRoot.position.x, y, z: heroRoot.position.z + d }; }
 function clearHero() {
   headRig = null; extras = {};
+  if (window.__ualScene) { if (window.__mhChild) window.__ualScene.remove(window.__mhChild); window.__mhChild = null; window.__ualScene.traverse(o => { if (o.isSkinnedMesh) o.visible = true; }); }
   if (heroRoot) { scene.remove(heroRoot); heroRoot = null; }
   actions = {}; mixer = null; current = null;
 }
+
+// ---- إعادة ربط ميش MakeHuman بهيكل UAL (نفس الهيكل اللي الأنيميشن اتعمل عليه) ----
+function rebindSkeleton(root, sk) {
+  const idx = {}, lc = {}; sk.bones.forEach((b, i) => { idx[b.name] = i; lc[b.name.toLowerCase()] = i; });
+  let n = 0;
+  root.traverse(o => {
+    if (!o.isSkinnedMesh) return;
+    const remap = o.skeleton.bones.map(b => { const k = idx[b.name] !== undefined ? idx[b.name] : lc[b.name.toLowerCase()]; return k === undefined ? -1 : k; });
+    const g = o.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+    const nsi = new Uint16Array(si.count * 4);
+    for (let v = 0; v < si.count; v++) {
+      let tot = 0; const w = [0, 0, 0, 0];
+      for (let c = 0; c < 4; c++) {
+        const j = si.getComponent(v, c), wv = sw.getComponent(v, c), nj = remap[j];
+        if (nj >= 0 && wv > 0) { nsi[v * 4 + c] = nj; w[c] = wv; tot += wv; } else { nsi[v * 4 + c] = 0; w[c] = 0; }
+      }
+      if (tot > 0) for (let c = 0; c < 4; c++) sw.setComponent(v, c, w[c] / tot);
+    }
+    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(nsi, 4)); sw.needsUpdate = true;
+    o.skeleton = sk; n++;
+  });
+  return n;
+}
+async function setupUALHero(H, body, ual1, ual2) {
+  const rig = ual2.scene;
+  let sk = window.__ualSkel;
+  if (!sk) { rig.traverse(o => { if (!sk && o.isSkinnedMesh && o.skeleton.bones.length > 60) sk = o.skeleton; }); window.__ualSkel = sk; }
+  rig.traverse(o => { if (o.isSkinnedMesh) o.visible = false; });
+  const mh = body.scene;
+  rebindSkeleton(mh, sk);
+  mh.traverse(o => { if (o.isBone) o.name = 'x' + o.name; });
+  rig.updateMatrixWorld(true); mh.updateMatrixWorld(true);
+  const bu = new THREE.Box3().setFromObject(rig), bm = new THREE.Box3().setFromObject(mh);
+  const s = (bu.max.y - bu.min.y) / Math.max(0.01, bm.max.y - bm.min.y);
+  mh.scale.setScalar(s);
+  mh.position.set(0, bu.min.y - bm.min.y * s, 0);
+  mh.updateMatrixWorld(true);
+  rig.add(mh); rig.updateMatrixWorld(true);
+  mh.traverse(o => { if (o.isSkinnedMesh) { o.bindMatrix.copy(o.matrixWorld); o.bindMatrixInverse.copy(o.matrixWorld).invert(); o.frustumCulled = false; } if (o.isMesh) { o.castShadow = true; if (o.material) o.material.envMapIntensity = 0.6; } });
+  window.__ualScene = rig; window.__mhChild = mh;
+  model = rig;
+  heroRoot = new THREE.Group(); heroRoot.add(rig); scene.add(heroRoot);
+  for (const g of H.gear) buildGear(g);
+  setBlade(new URLSearchParams(location.search).get('blade') || 'katana');
+  mixer = new THREE.AnimationMixer(rig);
+  const need = new Set(['Sword_Idle','Walk_Loop','Jog_Fwd_Loop','Sprint_Loop','Sword_Attack','Sword_Regular_A','Sword_Regular_B','Sword_Regular_C','Sword_Regular_Combo','Sword_Heavy_Combo','Sword_Dash','Sword_Block']);
+  H.skills.forEach(s2 => need.add(s2.clip));
+  for (const cn of need) { const c = ual2.animations.find(x => x.name === cn) || ual1.animations.find(x => x.name === cn); if (c) actions[cn] = mixer.clipAction(c); }
+  buildSkillButtons(H);
+  play('Sword_Idle', 0);
+  document.getElementById('sdesc').textContent = 'اختار مهارة';
+  ready = true;
+}
+
 async function selectHero(i) {
   ready = false; heroIdx = i;
   const H = HEROES[i];
   document.querySelectorAll('#heroes button').forEach((b, k) => b.classList.toggle('on', k === i));
   document.getElementById('hname').textContent = H.name + ' · ' + H.role;
   const [ual1, ual2] = await Promise.all([window.__ual1 || load('assets/models/ual1.glb'), window.__ual2 || load('assets/models/ual2.glb')]); window.__ual1 = ual1; window.__ual2 = ual2;
-  const [body, lib] = await Promise.all([load(H.model ? 'assets/models/' + H.model + '.glb' : 'assets/models/ubc_' + H.body + '.glb'), libAnims ? Promise.resolve(libAnims) : load('assets/models/AnimationLibrary_Godot_Standard.gltf')]);
+  const [body, lib] = await Promise.all([load('assets/models/' + (H.model === 'hero_ual' ? 'hero_mh' : H.model) + '.glb'), libAnims ? Promise.resolve(libAnims) : load('assets/models/AnimationLibrary_Godot_Standard.gltf')]);
   libAnims = lib;
   if (heroIdx !== i) return;
   clearHero();
-  const m = body.scene; model = m;
+  if (H.model === 'hero_ual') { await setupUALHero(H, body, ual1, ual2); return; }
+  const m = body.scene; model = m; const MH = /^hero_(mh|ual)$/.test(H.model); if (MH) { captureRest(m); captureRest(ual2.scene); }
   m.updateMatrixWorld(true);
   const v = new THREE.Vector3(), bb = new THREE.Box3();
   m.traverse(o => { if (o.isBone) bb.expandByPoint(o.getWorldPosition(v)); });
-  const k = (H.body === 'female' ? 1.8 : 1.92) / Math.max(0.05, bb.max.y - bb.min.y);
+  const k = MH ? 1.0 : (H.body === 'female' ? 1.8 : 1.92) / Math.max(0.05, bb.max.y - bb.min.y);
   m.scale.setScalar(k); m.updateMatrixWorld(true);
   const bb2 = new THREE.Box3(); m.traverse(o => { if (o.isBone) bb2.expandByPoint(o.getWorldPosition(v)); });
   m.position.y = -bb2.min.y;
   m.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
   if (H.flip) m.rotation.y = Math.PI;
-  if (H.model) { const ubc = await load('assets/models/ubc_male.glb'); if (heroIdx !== i) return; addHead(m, ubc); tintOutfit(m, new URLSearchParams(location.search).get('tint') || H.tint || 'none'); if (new URLSearchParams(location.search).get('hood') === '0') m.traverse(o => { if (/Hood/.test(o.name)) o.visible = false; }); } else dressUp(m, H.look);
+  if (MH) { m.traverse(o => { if (o.isMesh && o.material) { o.material.envMapIntensity = 0.6; } }); } else if (H.model) { const ubc = await load('assets/models/ubc_male.glb'); if (heroIdx !== i) return; addHead(m, ubc); tintOutfit(m, new URLSearchParams(location.search).get('tint') || H.tint || 'none'); if (new URLSearchParams(location.search).get('hood') === '0') m.traverse(o => { if (/Hood/.test(o.name)) o.visible = false; }); } else dressUp(m, H.look);
   heroRoot = new THREE.Group(); heroRoot.add(m); scene.add(heroRoot);
   if (headRig) { headRig.scene.position.copy(m.position); headRig.scene.scale.copy(m.scale); headRig.scene.rotation.copy(m.rotation); heroRoot.add(headRig.scene); }
   for (const g of H.gear) buildGear(g);
-  { const q = new URLSearchParams(location.search); setBlade(q.get('blade') || 'katana'); await setExtra('brows', 'hair_Brows'); const hr = q.get('hair') || 'SimpleParted'; if (hr !== 'none') await setExtra('hair', 'hair_' + hr); setHood(hr === 'none' && q.get('hood') !== '0'); }
+  if (MH) setBlade(new URLSearchParams(location.search).get('blade') || 'katana');
+  if (!MH) { const q = new URLSearchParams(location.search); setBlade(q.get('blade') || 'katana'); await setExtra('brows', 'hair_Brows'); const hr = q.get('hair') || 'SimpleParted'; if (hr !== 'none') await setExtra('hair', 'hair_' + hr); setHood(hr === 'none' && q.get('hood') !== '0'); }
   mixer = new THREE.AnimationMixer(m);
   const need = new Set(['Sword_Idle', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop', 'Sword_Attack', 'Sword_Regular_A', 'Sword_Regular_B', 'Sword_Regular_C', 'Sword_Regular_Combo', 'Sword_Heavy_Combo', 'Sword_Dash', 'Sword_Block']); H.skills.forEach(s => need.add(s.clip));
-  for (const cn of need) { const c2 = ual2.animations.find(x => x.name === cn) || ual1.animations.find(x => x.name === cn); if (c2) { actions[cn] = mixer.clipAction(retargetClip(c2, true)); continue; } const c = lib.animations.find(x => x.name === cn); if (c) actions[cn] = mixer.clipAction(retargetClip(c)); }
+  const mhAnims = MH ? body.animations : [];
+  for (const cn of need) { if (MH) { const cm = mhAnims.find(x => x.name === cn); if (cm) { actions[cn] = mixer.clipAction(cm); continue; } } const c2 = ual2.animations.find(x => x.name === cn) || ual1.animations.find(x => x.name === cn); if (c2 && MH) { const rc = retargetWorld(c2, ual2.animations.includes(c2) ? ual2.scene : ual1.scene, m); if (rc) actions[cn] = mixer.clipAction(rc); continue; } if (c2) { actions[cn] = mixer.clipAction(retargetClip(c2, true)); continue; } const c = lib.animations.find(x => x.name === cn); if (c) actions[cn] = mixer.clipAction(retargetClip(c)); }
   buildSkillButtons(H);
   play('Sword_Idle', 0);
   document.getElementById('sdesc').textContent = 'اختار مهارة';
@@ -682,6 +788,7 @@ function tick(dt) {
   for (const [k, t] of [['SimpleParted', 'مفروق'], ['Buzzed', 'حليق'], ['Long', 'طويل'], ['Buns', 'كعكة']]) mk('شعر: ' + t, () => { setHood(false); setExtra('hair', 'hair_' + k); });
   mk('بالقلنسوة', () => { setExtra('hair', null); setHood(true); });
 }
+window.RT = { get mixer() { return mixer; }, retargetWorld, captureRest, THREE, get model() { return model; }, ual: () => window.__ual2 };
 window.ROSTER = { setBlade, setExtra, setHood,  headinfo() { const h = model.getObjectByName('HeadCut'); if (!h) return 'none'; const g = h.geometry; g.computeBoundingBox(); return [g.attributes.position.count, g.boundingBox.min.toArray(), g.boundingBox.max.toArray(), h.material.type, !!h.material.map, h.material.transparent, h.material.opacity, h.material.alphaTest, h.visible]; }, meshes() { const out = []; model.traverse(o => { if (o.isMesh) { const b = new THREE.Box3().setFromObject(o); out.push([o.name, o.visible, +b.min.y.toFixed(2), +b.max.y.toFixed(2), +b.min.x.toFixed(2), +b.max.x.toFixed(2)]); } }); return out; }, hide(re) { model.traverse(o => { if (o.isMesh && new RegExp(re).test(o.name)) o.visible = false; }); }, dbg() { const h = model.getObjectByName('hand_r'); h.updateMatrixWorld(true); const out = {}; h.traverse(o => { if (o.isBone) { const v = new THREE.Vector3(); o.getWorldPosition(v); h.worldToLocal(v); out[o.name] = v.toArray().map(x => +(x / 1).toFixed(4)); } }); const ws = new THREE.Vector3(); h.getWorldScale(ws); out._ws = ws.x; return out; }, angle(a) { camBase = a; camSway = 0; }, play(n) { play(n, 0); }, closeup(v) { camClose = v; }, focus(v) { camFocus = v; }, select: selectHero, cast, step(n, dt = 1 / 30) { for (let i = 0; i < n; i++) tick(dt); renderer.render(scene, cam); }, ready: () => ready, count: HEROES.length, heroes: HEROES.map(h => h.name) };
 canvas.addEventListener('pointerdown', e => { drag = e.clientX; });
 addEventListener('pointerup', () => { drag = null; });
