@@ -586,60 +586,6 @@ function poseForCull(clip, t) {
   if (mixer) mixer.update(0);
   model.updateMatrixWorld(true);
 }
-function buildArmSleeves() {
-  // كم طويل من قماش التونيك بيغطي الكتف للمعصم — بيغطي جلد الدراع المشوّه
-  const cloth = M(0x3f3d33, 0.95); cloth.map = weaveTex();
-  for (const side of ['l', 'r']) {
-    const up = new THREE.Mesh(new THREE.CylinderGeometry(0.060, 0.050, 0.36, 16, 1, true), cloth);
-    up.position.y = 0.13; attach('upperarm_' + side, up, [0, 0, 0], [0, 0, 0]);
-    const lo = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.043, 0.32, 16, 1, true), cloth);
-    lo.position.y = 0.125; attach('lowerarm_' + side, lo, [0, 0, 0], [0, 0, 0]);
-    const elb = new THREE.Mesh(new THREE.SphereGeometry(0.052, 14, 10), cloth);
-    attach('lowerarm_' + side, elb, [0, 0, 0], [0, 0, 0]);
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.078, 16, 12), cloth);
-    attach('upperarm_' + side, cap, [0, 0, 0], [0, 0, 0]);
-  }
-}
-function rebuildArmWeights(mh, sk) {
-  const body = mh.getObjectByName('Human');
-  if (!body || !sk) return 0;
-  const g = body.geometry, pos = g.attributes.position, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
-  const V = body.position.constructor;
-  const names = ['clavicle_l', 'upperarm_l', 'lowerarm_l', 'hand_l', 'clavicle_r', 'upperarm_r', 'lowerarm_r', 'hand_r'];
-  const armIdx = new Set(), segs = [];
-  sk.bones.forEach((b, i) => { if (names.indexOf(b.name) >= 0) armIdx.add(i); });
-  if (armIdx.size < 4) return 0;
-  sk.bones.forEach((b, i) => {
-    if (!armIdx.has(i)) return;
-    const a = new V(), t2 = new V();
-    b.getWorldPosition(a);
-    const ch = b.children.find(c => c.isBone);
-    if (ch) ch.getWorldPosition(t2); else t2.copy(a).add(new V(0, -0.08, 0));
-    segs.push({ i, a: a.clone(), b2: t2.clone() });
-  });
-  const dist = (p, s2) => {
-    const ab = new V().subVectors(s2.b2, s2.a), ap = new V().subVectors(p, s2.a);
-    const tt = Math.max(0, Math.min(1, ap.dot(ab) / Math.max(1e-9, ab.lengthSq())));
-    return ap.sub(ab.multiplyScalar(tt)).length();
-  };
-  const p = new V();
-  let n = 0;
-  for (let v = 0; v < pos.count; v++) {
-    let armW = 0;
-    for (let k = 0; k < 4; k++) { const bi = si.getComponent(v, k), w = sw.getComponent(v, k); if (w > 0 && armIdx.has(bi)) armW += w; }
-    if (armW < 0.5) continue;
-    p.fromBufferAttribute(pos, v).applyMatrix4(body.matrixWorld);
-    const ds = segs.map(s2 => ({ i: s2.i, d: dist(p, s2) })).sort((x, y) => x.d - y.d).slice(0, 2);
-    const w0 = 1 / Math.pow(ds[0].d + 0.01, 2), w1 = 1 / Math.pow(ds[1].d + 0.01, 2), sum = w0 + w1;
-    for (let k = 0; k < 4; k++) { si.setComponent(v, k, 0); sw.setComponent(v, k, 0); }
-    si.setComponent(v, 0, ds[0].i); sw.setComponent(v, 0, w0 / sum);
-    si.setComponent(v, 1, ds[1].i); sw.setComponent(v, 1, w1 / sum);
-    n++;
-  }
-  sw.needsUpdate = true; si.needsUpdate = true;
-  window.__armRebuilt = n;
-  return n;
-}
 function snapArmWeights(mh) {
   const body = mh.getObjectByName('Human');
   if (!body || !body.geometry) return 0;
@@ -862,7 +808,6 @@ async function setupUALHero(H, body, ual1, ual2) {
   model = rig;
   heroRoot = new THREE.Group(); heroRoot.add(rig); scene.add(heroRoot);
   for (const g of H.gear) buildGear(g);
-  try { buildArmSleeves(); } catch (e) { console.warn('sleeves', e && e.message); }
   setBlade(new URLSearchParams(location.search).get('blade') || 'katana');
   mixer = new THREE.AnimationMixer(rig);
   const need = new Set([IDLE_CLIP,'Sword_Idle','Walk_Loop','Jog_Fwd_Loop','Sprint_Loop','Sword_Attack','Sword_Regular_A','Sword_Regular_B','Sword_Regular_C','Sword_Regular_Combo','Sword_Heavy_Combo','Sword_Dash','Sword_Block']);
