@@ -90,8 +90,8 @@ const PALETTE = [
   [/Belt/i, 0x2b1c12],
   [/Boots/i, 0x241608],
   [/Bracer|Pauldron/i, 0x6a4526],
-  [/Legs/i, 0x4a2f1c],
-  [/Body/i, 0x3f2818],
+  [/Legs/i, 0x5b3a22],
+  [/Body/i, 0x4e3220],
   [/Arms/i, SKIN],
 ];
 model.traverse(o => {
@@ -117,18 +117,17 @@ const calfR = model.getObjectByName('calf_r');
 
 // غطرة قماش ورا الراس نازلة على الكتفين
 const clothMat = new THREE.MeshStandardMaterial({ color: 0xb99a6e, roughness: 1, side: THREE.DoubleSide });
-const ghutra = new THREE.Mesh(
-  new THREE.CylinderGeometry(0.145, 0.235, 0.46, 20, 1, true, Math.PI * 0.62, Math.PI * 1.76),
-  clothMat
-);
-ghutra.castShadow = true;
-scene.add(ghutra);
+
 
 // بنطلون بيغطي السمانة لحد الجزمة
-const greaveMat = new THREE.MeshStandardMaterial({ color: 0x4a2f1c, roughness: 1 });
-const greaves = [calfL, calfR].map(() => {
-  const g = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.062, 0.42, 14, 1, true), greaveMat);
-  g.castShadow = true; scene.add(g); return g;
+const greaveMat = new THREE.MeshStandardMaterial({ color: 0x5b3a22, roughness: 1, side: THREE.DoubleSide });
+[calfL, calfR].forEach(c => {
+  if (!c) return;
+  const len = c.children.length ? c.children[0].position.length() : 40;
+  const g = new THREE.Mesh(new THREE.CylinderGeometry(0.075 / S, 0.062 / S, len * 0.98, 14, 1, true), greaveMat);
+  g.position.set(0, len * 0.5, 0);
+  g.castShadow = true;
+  c.add(g);
 });
 
 // ---------- سيف في hand_r ----------
@@ -234,19 +233,6 @@ function tick() {
   orbit += dt * 0.10;
   cam.position.set(Math.sin(orbit) * 0.55 + 0.95, 1.5, Math.cos(orbit) * 0.55 + 2.05);
   cam.lookAt(camTarget);
-  if (head) {
-    head.getWorldPosition(tmp);
-    ghutra.position.set(tmp.x, tmp.y - 0.02, tmp.z - 0.03);
-    ghutra.rotation.y = model.rotation.y;
-  }
-  [calfL, calfR].forEach((c, i) => {
-    if (!c) return;
-    c.getWorldPosition(tmp);
-    c.getWorldPosition(tmp2);
-    greaves[i].position.set(tmp2.x, tmp2.y, tmp2.z);
-    greaves[i].quaternion.copy(c.getWorldQuaternion(new THREE.Quaternion()));
-    greaves[i].rotation.x += Math.PI / 2;
-  });
   renderer.render(scene, cam);
   requestAnimationFrame(tick);
 }
