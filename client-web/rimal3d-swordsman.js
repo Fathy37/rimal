@@ -414,8 +414,15 @@ function rebindSkeleton(root, sk) {
   let n = 0;
   root.traverse(o => {
     if (!o.isSkinnedMesh) return;
-    const remap = o.skeleton.bones.map(b => { const k = idx[b.name] !== undefined ? idx[b.name] : lc[b.name.toLowerCase()]; return k === undefined ? -1 : k; });
+    const remap = o.skeleton.bones.map(b => {
+      let k = idx[b.name] !== undefined ? idx[b.name] : lc[b.name.toLowerCase()];
+      if (k === undefined) { let p = b.parent; while (p && k === undefined) { k = idx[p.name] !== undefined ? idx[p.name] : lc[p.name.toLowerCase()]; p = p.parent; } }
+      return k === undefined ? -1 : k;
+    });
     const g = o.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+    window.__rebind = window.__rebind || [];
+    window.__rebind.push({ mesh: o.name, unmatched: o.skeleton.bones.map((b, i) => remap[i] < 0 ? b.name : null).filter(Boolean).slice(0, 25),
+      boneNames: o.skeleton.bones.map((b, i) => b.name + '>' + remap[i]).filter(x => /hand|arm|finger|thumb/i.test(x)).slice(0, 40) });
     const nsi = new Uint16Array(si.count * 4);
     for (let v = 0; v < si.count; v++) {
       let tot = 0; const w = [0, 0, 0, 0];
@@ -423,7 +430,7 @@ function rebindSkeleton(root, sk) {
         const j = si.getComponent(v, c), wv = sw.getComponent(v, c), nj = remap[j];
         if (nj >= 0 && wv > 0) { nsi[v * 4 + c] = nj; w[c] = wv; tot += wv; } else { nsi[v * 4 + c] = 0; w[c] = 0; }
       }
-      if (tot > 0) for (let c = 0; c < 4; c++) sw.setComponent(v, c, w[c] / tot);
+      if (tot > 0) for (let c = 0; c < 4; c++) sw.setComponent(v, c, w[c] / tot); else { window.__zero = (window.__zero || 0) + 1; }
     }
     g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(nsi, 4)); sw.needsUpdate = true;
     o.skeleton = sk; n++;
@@ -456,7 +463,7 @@ function cullStretched(mh, sk) {
       const es = [Math.sqrt(d2(a, b, sp)), Math.sqrt(d2(b, d, sp)), Math.sqrt(d2(d, a, sp))];
       const eb = [Math.sqrt(d2(a, b, bp)), Math.sqrt(d2(b, d, bp)), Math.sqrt(d2(d, a, bp))];
       let bad = false;
-      for (let e = 0; e < 3; e++) if (es[e] > eb[e] * 1.8 + 0.008) { bad = true; break; }
+      for (let e = 0; e < 3; e++) if (es[e] > eb[e] * 1.45 + 0.006) { bad = true; break; }
       if (bad) { c++; continue; }
       keep.push(a, b, d);
     }
@@ -613,7 +620,7 @@ function slashTrail(color, dur = 0.4, hand = 'r') {
 const T1 = () => V3(0, 1.2, 3.0), T2 = () => V3(0, 1.2, 4.6);
 
 // ================= سيف السياف: نصل معقوف + مقبض ملفوف + حرس ذهب + رونات بتنوّر وقت المهارات
-const GRIP = (new URLSearchParams(location.search).get('grip') || '90,0,0').split(',').map(Number);
+const GRIP = (new URLSearchParams(location.search).get('grip') || '90,-45,-90').split(',').map(Number);
 const GRIPPOS = (new URLSearchParams(location.search).get('gpos') || '-0.03,0.11,-0.01').split(',').map(Number);
 let swordMats = [], swordGroup = null, glow = 0, trailOn = false;
 function buildSword() {
@@ -804,6 +811,20 @@ function buildUI() {
 }
 buildUI();
 let camSway = 1, camClose = false, camFocus = false; let camBase = -Math.PI / 2, camT = 0, camA = camBase, drag = null;
+function faceCam() {
+  const hb = model.getObjectByName('head') || model.getObjectByName('Head') || model.getObjectByName('neck_01') || model.getObjectByName('spine_03');
+  const cl = model.getObjectByName('clavicle_l'), cr = model.getObjectByName('clavicle_r');
+  const hp = new THREE.Vector3(); if (hb) hb.getWorldPosition(hp); else hp.set(0, 1.55, 0);
+  const up = new THREE.Vector3(0, 1, 0), fwd = new THREE.Vector3(0, 0, 1);
+  if (cl && cr) {
+    const a = new THREE.Vector3(), b = new THREE.Vector3(); cl.getWorldPosition(a); cr.getWorldPosition(b);
+    const right = b.sub(a).normalize();
+    fwd.crossVectors(right, up).normalize();
+  }
+  const s = window.__ff || -1;
+  cam.position.copy(hp).addScaledVector(fwd, 1.55 * s).addScaledVector(up, 0.03);
+  cam.lookAt(hp.x, hp.y - 0.03, hp.z);
+}
 function tick(dt) {
   if (MANUAL) { simMs += dt * 1000; for (let i = timers.length - 1; i >= 0; i--) if (timers[i].at <= simMs) { const t = timers.splice(i, 1)[0]; t.fn(); } }
   if (mixer) mixer.update(dt);
@@ -814,7 +835,10 @@ function tick(dt) {
   FX.update(dt); vfxUpdate(dt); vfxUpdateN(dt);
   if (glowT > 0) { glowT -= dt; if (glowT <= 0) glow = 0; } else glow = Math.max(0, glow - dt * 2);
   updateCape(dt); updateTrail(dt);
-  if (camFocus && model) { const hp = handPos('r'); const ox = hp.x - heroRoot.position.x; const sg = (ox >= 0 ? 1 : -1) * (window.FSIGN || 1); cam.position.set(hp.x + sg * 0.4, hp.y + 0.12, hp.z + 0.6); cam.lookAt(hp.x, hp.y + 0.1, hp.z); }
+  if (camFocus && model) { const D2 = camFocus === 2 ? 1.35 : 1.9;
+    if (camFocus === 2) { const hp = handPos('r'); cam.position.set(hp.x + Math.sin(camA) * D2, hp.y + 0.18, hp.z + Math.cos(camA) * D2); cam.lookAt(hp.x, hp.y + 0.06, hp.z); }
+    else { faceCam(); } }
+  if (window.__camLock) { const c = window.__camLock; cam.position.set(c[0], c[1], c[2]); cam.lookAt(c[3], c[4], c[5]); }
   if (shake > 0) { shake = Math.max(0, shake - dt * 0.4); cam.position.x += rnd(-shake, shake); cam.position.y += rnd(-shake, shake); }
 }
 {
@@ -825,7 +849,7 @@ function tick(dt) {
   mk('بالقلنسوة', () => { setExtra('hair', null); setHood(true); });
 }
 window.RT = { cam: () => cam, sc: () => scene, get mixer() { return mixer; }, retargetWorld, captureRest, THREE, get model() { return model; }, ual: () => window.__ual2 };
-window.ROSTER = { setBlade, setExtra, setHood,  headinfo() { const h = model.getObjectByName('HeadCut'); if (!h) return 'none'; const g = h.geometry; g.computeBoundingBox(); return [g.attributes.position.count, g.boundingBox.min.toArray(), g.boundingBox.max.toArray(), h.material.type, !!h.material.map, h.material.transparent, h.material.opacity, h.material.alphaTest, h.visible]; }, meshes() { const out = []; model.traverse(o => { if (o.isMesh) { const b = new THREE.Box3().setFromObject(o); out.push([o.name, o.visible, +b.min.y.toFixed(2), +b.max.y.toFixed(2), +b.min.x.toFixed(2), +b.max.x.toFixed(2)]); } }); return out; }, hide(re) { model.traverse(o => { if (o.isMesh && new RegExp(re).test(o.name)) o.visible = false; }); }, dbg() { const h = model.getObjectByName('hand_r'); h.updateMatrixWorld(true); const out = {}; h.traverse(o => { if (o.isBone) { const v = new THREE.Vector3(); o.getWorldPosition(v); h.worldToLocal(v); out[o.name] = v.toArray().map(x => +(x / 1).toFixed(4)); } }); const ws = new THREE.Vector3(); h.getWorldScale(ws); out._ws = ws.x; return out; }, angle(a) { camBase = a; camSway = 0; }, play(n) { play(n, 0); }, closeup(v) { camClose = v; }, focus(v) { camFocus = v; }, select: selectHero, cast, step(n, dt = 1 / 30) { for (let i = 0; i < n; i++) tick(dt); renderer.render(scene, cam); }, ready: () => ready, count: HEROES.length, heroes: HEROES.map(h => h.name) };
+window.ROSTER = { setBlade, setExtra, setHood,  headinfo() { const h = model.getObjectByName('HeadCut'); if (!h) return 'none'; const g = h.geometry; g.computeBoundingBox(); return [g.attributes.position.count, g.boundingBox.min.toArray(), g.boundingBox.max.toArray(), h.material.type, !!h.material.map, h.material.transparent, h.material.opacity, h.material.alphaTest, h.visible]; }, meshes() { const out = []; model.traverse(o => { if (o.isMesh) { const b = new THREE.Box3().setFromObject(o); out.push([o.name, o.visible, +b.min.y.toFixed(2), +b.max.y.toFixed(2), +b.min.x.toFixed(2), +b.max.x.toFixed(2)]); } }); return out; }, hide(re) { model.traverse(o => { if (o.isMesh && new RegExp(re).test(o.name)) o.visible = false; }); }, dbg() { const h = model.getObjectByName('hand_r'); h.updateMatrixWorld(true); const out = {}; h.traverse(o => { if (o.isBone) { const v = new THREE.Vector3(); o.getWorldPosition(v); h.worldToLocal(v); out[o.name] = v.toArray().map(x => +(x / 1).toFixed(4)); } }); const ws = new THREE.Vector3(); h.getWorldScale(ws); out._ws = ws.x; return out; }, angle(a) { camBase = a; camSway = 0; }, play(n) { play(n, 0); }, closeup(v) { camClose = v; }, focus(v) { camFocus = v; }, hand: () => handPos('r').toArray(), camAt(p, t) { window.__camLock = p.concat(t); }, grip(a, p) { if (swordGroup) { swordGroup.rotation.set(a[0] * Math.PI / 180, a[1] * Math.PI / 180, a[2] * Math.PI / 180); const ws = new THREE.Vector3(); const hb = model.getObjectByName('hand_r'); if (hb) hb.getWorldScale(ws); swordGroup.position.set(p[0] / ws.x, p[1] / ws.x, p[2] / ws.x); } }, select: selectHero, cast, step(n, dt = 1 / 30) { for (let i = 0; i < n; i++) tick(dt); renderer.render(scene, cam); }, ready: () => ready, count: HEROES.length, heroes: HEROES.map(h => h.name) };
 canvas.addEventListener('pointerdown', e => { drag = e.clientX; });
 addEventListener('pointerup', () => { drag = null; });
 addEventListener('pointermove', e => { if (drag != null) { camBase -= (e.clientX - drag) * 0.01; drag = e.clientX; } });
