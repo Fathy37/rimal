@@ -97,6 +97,8 @@ public sealed class GameServer
         }
     }
 
+    private static readonly JsonSerializerOptions ApiJson = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
     private async Task HandleApiAsync(HttpListenerContext ctx)
     {
         string path = ctx.Request.Url?.AbsolutePath ?? "";
@@ -117,7 +119,7 @@ public sealed class GameServer
             payload = new { error = "not found" };
         }
 
-        byte[] body = JsonSerializer.SerializeToUtf8Bytes(payload);
+        byte[] body = JsonSerializer.SerializeToUtf8Bytes(payload, ApiJson);
         ctx.Response.StatusCode = status;
         ctx.Response.ContentType = "application/json; charset=utf-8";
         ctx.Response.Headers["Cache-Control"] = "no-store";
