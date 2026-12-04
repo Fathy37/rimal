@@ -339,7 +339,7 @@ function attach(boneName, obj, pos = [0, 0, 0], rot = [0, 0, 0]) {
   h.position.set(pos[0] / ws.x, pos[1] / ws.x, pos[2] / ws.x);
   h.rotation.set(rot[0], rot[1], rot[2]);
   h.add(obj); b.add(h);
-  obj.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  obj.traverse(o => { if (o.isMesh) o.castShadow = false; });
   return h;
 }
 const cyl = (r, h, mat, seg = 12) => new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), mat);
@@ -430,6 +430,41 @@ function rebindSkeleton(root, sk) {
   });
   return n;
 }
+function cullStretched(mh, sk) {
+  const bones = sk.bones, n = bones.length;
+  let culled = 0;
+  mh.traverse(o => {
+    if (!o.isSkinnedMesh || o.name !== 'Human') return;
+    const g = o.geometry, pos = g.attributes.position, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+    if (!si || !sw || !g.index) return;
+    const sa = si.array, wa = sw.array, N = pos.count;
+    const mats = bones.map(b => new THREE.Matrix4().multiplyMatrices(b.matrixWorld, o.bindMatrix));
+    const sp = new Float32Array(N * 3), v = new THREE.Vector3(), acc = new THREE.Vector3(), t = new THREE.Vector3();
+    for (let i = 0; i < N; i++) {
+      v.fromBufferAttribute(pos, i); acc.set(0, 0, 0); let tot = 0;
+      for (let k = 0; k < 4; k++) { const w = wa[i * 4 + k], b = sa[i * 4 + k]; if (!w || b >= n) continue; t.copy(v).applyMatrix4(mats[b]); acc.addScaledVector(t, w); tot += w; }
+      if (tot > 0) acc.multiplyScalar(1 / tot); else acc.copy(v);
+      sp[i * 3] = acc.x; sp[i * 3 + 1] = acc.y; sp[i * 3 + 2] = acc.z;
+    }
+    const bp = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) { t.fromBufferAttribute(pos, i).applyMatrix4(o.bindMatrix); bp[i * 3] = t.x; bp[i * 3 + 1] = t.y; bp[i * 3 + 2] = t.z; }
+    const d2 = (a, b, arr) => { const dx = arr[a * 3] - arr[b * 3], dy = arr[a * 3 + 1] - arr[b * 3 + 1], dz = arr[a * 3 + 2] - arr[b * 3 + 2]; return dx * dx + dy * dy + dz * dz; };
+    const src = g.index.array, keep = [];
+    let c = 0;
+    for (let f = 0; f < src.length; f += 3) {
+      const a = src[f], b = src[f + 1], d = src[f + 2];
+      const es = [Math.sqrt(d2(a, b, sp)), Math.sqrt(d2(b, d, sp)), Math.sqrt(d2(d, a, sp))];
+      const eb = [Math.sqrt(d2(a, b, bp)), Math.sqrt(d2(b, d, bp)), Math.sqrt(d2(d, a, bp))];
+      let bad = false;
+      for (let e = 0; e < 3; e++) if (es[e] > eb[e] * 1.8 + 0.008) { bad = true; break; }
+      if (bad) { c++; continue; }
+      keep.push(a, b, d);
+    }
+    if (c) { g.setIndex(keep); g.index.needsUpdate = true; g.computeVertexNormals(); g.computeBoundingSphere(); culled += c; }
+  });
+  window.__culled = culled;
+  return culled;
+}
 async function setupUALHero(H, body, ual1, ual2) {
   const rig = ual2.scene;
   let sk = window.__ualSkel;
@@ -445,7 +480,8 @@ async function setupUALHero(H, body, ual1, ual2) {
   mh.position.set(0, bu.min.y - bm.min.y * s, 0);
   mh.updateMatrixWorld(true);
   rig.add(mh); rig.updateMatrixWorld(true);
-  mh.traverse(o => { if (o.isSkinnedMesh) { o.bindMatrix.copy(o.matrixWorld); o.bindMatrixInverse.copy(o.matrixWorld).invert(); o.frustumCulled = false; } if (o.isMesh) { o.castShadow = true; if (o.material) o.material.envMapIntensity = 0.6; } });
+  setTimeout(() => { try { cullStretched(mh, sk); } catch (e) { console.warn('cull', e && e.message); } }, 1500);
+  mh.traverse(o => { if (o.isSkinnedMesh) { o.bindMatrix.copy(o.matrixWorld); o.bindMatrixInverse.copy(o.matrixWorld).invert(); o.frustumCulled = false; } if (o.isMesh) { const mm = Array.isArray(o.material) ? o.material[0] : o.material; o.castShadow = !(mm && (mm.transparent || mm.alphaTest > 0)); if (mm) mm.envMapIntensity = 0.6; } });
   window.__ualScene = rig; window.__mhChild = mh;
   model = rig;
   heroRoot = new THREE.Group(); heroRoot.add(rig); scene.add(heroRoot);
@@ -629,7 +665,7 @@ async function setBlade(kind) {
   if (procVis) { swordMats[0].emissive.set(0); return; }
   const B = BLADES[kind] || BLADES.katana; const gl = await load('assets/models/' + B.f + '.glb'); if (tok !== bladeTok) return;
   const sc = gl.scene; const phi = (90 - B.ang) * Math.PI / 180;
-  const mats = []; sc.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; o.material = o.material.clone(); o.material.emissive = new THREE.Color(0); o.material.metalness = 0.3; o.material.roughness = 0.5; mats.push(o.material); } });
+  const mats = []; sc.traverse(o => { if (o.isMesh) { o.castShadow = false; o.frustumCulled = false; o.material = o.material.clone(); o.material.emissive = new THREE.Color(0); o.material.metalness = 0.3; o.material.roughness = 0.5; mats.push(o.material); } });
   sc.position.set(-B.c[0], -B.c[1], 0);
   const rot = new THREE.Group(); rot.rotation.z = phi; rot.scale.setScalar(B.s); rot.add(sc);
   const mirror = new URLSearchParams(location.search).get('mirror') === '1'; if (mirror) rot.scale.x *= -1;
@@ -788,7 +824,7 @@ function tick(dt) {
   for (const [k, t] of [['SimpleParted', 'مفروق'], ['Buzzed', 'حليق'], ['Long', 'طويل'], ['Buns', 'كعكة']]) mk('شعر: ' + t, () => { setHood(false); setExtra('hair', 'hair_' + k); });
   mk('بالقلنسوة', () => { setExtra('hair', null); setHood(true); });
 }
-window.RT = { get mixer() { return mixer; }, retargetWorld, captureRest, THREE, get model() { return model; }, ual: () => window.__ual2 };
+window.RT = { cam: () => cam, sc: () => scene, get mixer() { return mixer; }, retargetWorld, captureRest, THREE, get model() { return model; }, ual: () => window.__ual2 };
 window.ROSTER = { setBlade, setExtra, setHood,  headinfo() { const h = model.getObjectByName('HeadCut'); if (!h) return 'none'; const g = h.geometry; g.computeBoundingBox(); return [g.attributes.position.count, g.boundingBox.min.toArray(), g.boundingBox.max.toArray(), h.material.type, !!h.material.map, h.material.transparent, h.material.opacity, h.material.alphaTest, h.visible]; }, meshes() { const out = []; model.traverse(o => { if (o.isMesh) { const b = new THREE.Box3().setFromObject(o); out.push([o.name, o.visible, +b.min.y.toFixed(2), +b.max.y.toFixed(2), +b.min.x.toFixed(2), +b.max.x.toFixed(2)]); } }); return out; }, hide(re) { model.traverse(o => { if (o.isMesh && new RegExp(re).test(o.name)) o.visible = false; }); }, dbg() { const h = model.getObjectByName('hand_r'); h.updateMatrixWorld(true); const out = {}; h.traverse(o => { if (o.isBone) { const v = new THREE.Vector3(); o.getWorldPosition(v); h.worldToLocal(v); out[o.name] = v.toArray().map(x => +(x / 1).toFixed(4)); } }); const ws = new THREE.Vector3(); h.getWorldScale(ws); out._ws = ws.x; return out; }, angle(a) { camBase = a; camSway = 0; }, play(n) { play(n, 0); }, closeup(v) { camClose = v; }, focus(v) { camFocus = v; }, select: selectHero, cast, step(n, dt = 1 / 30) { for (let i = 0; i < n; i++) tick(dt); renderer.render(scene, cam); }, ready: () => ready, count: HEROES.length, heroes: HEROES.map(h => h.name) };
 canvas.addEventListener('pointerdown', e => { drag = e.clientX; });
 addEventListener('pointerup', () => { drag = null; });
