@@ -338,7 +338,7 @@ const HEROES = [
     look: { tunic: 0x2b3f63, pants: 0xe2d6b8, boots: 0x3a2616, sash: 0xb3262e, wrap: 0xb3262e, hem: 0.33, sleeves: true, head: 'band', cloth: true },
     gear: ['sword', 'scabbard'],
     skills: [
-      { n: 'ضربة خاطفة', d: 'ضربة سريعة. كل ضربة بتزوّد سرعة السياف شوية.', clip: 'Sword_Regular_A', fx: 'quick', c: 0x9fd8ff },
+      { n: 'ضربة خاطفة', d: 'ضربة سريعة. كل ضربة بتزوّد سرعة السياف شوية.', clip: 'Sword_Regular_B', fx: 'quick', c: 0x9fd8ff },
       { n: 'سلسلة النصل', d: 'تلات ضربات ورا بعض، وكل ضربة أسرع وأقوى من اللي قبلها.', clip: 'Sword_Regular_Combo', fx: 'chain', c: 0xffd27a, sig: true },
       { n: 'اندفاع البرق', d: 'يخترق صف الأعداء بسرعة ويضرب كل واحد فيهم.', clip: 'Sword_Dash', fx: 'dashthru', c: 0x8fe0ff },
       { n: 'دوامة السيوف', d: 'يلف حوالين نفسه ويضرب كل اللي قريب.', clip: 'Sword_Heavy_Combo', fx: 'whirl', c: 0xffb347 },
@@ -622,6 +622,9 @@ function cullStretched(mh, sk) {
     }
     for (let f = 0; f < src.length; f += 3) {
       const a = src[f], b = src[f + 1], d = src[f + 2];
+      // منطقة الرقبة العمودية: محمية من المسح (هي الظاهرة فوق فتحة التونيك)
+      const py = (pos.getY(a) + pos.getY(b) + pos.getY(d)) / 3, px = Math.abs((pos.getX(a) + pos.getX(b) + pos.getX(d)) / 3);
+      if (py > 1.20 && py < 1.72 && px < 0.18) continue;
       const es = [Math.sqrt(d2(a, b, sp)), Math.sqrt(d2(b, d, sp)), Math.sqrt(d2(d, a, sp))];
       const eb = [Math.sqrt(d2(a, b, bp)), Math.sqrt(d2(b, d, bp)), Math.sqrt(d2(d, a, bp))];
       let bad = false;
@@ -659,6 +662,86 @@ function cullStretched(mh, sk) {
   window.__culled = culled;
   return culled;
 }
+function closeTunicNeck(mh) {
+  const tun = mh.getObjectByName('Humanrehmanpolanski_viking_tunic');
+  if (!tun || !tun.geometry || !tun.geometry.index) return 0;
+  const g = tun.geometry, pos = g.attributes.position, idx = g.index.array;
+  const em = new Map();
+  for (let f = 0; f < idx.length; f += 3) for (let e = 0; e < 3; e++) {
+    const a = idx[f + e], c = idx[f + (e + 1) % 3], k = a < c ? a + '_' + c : c + '_' + a;
+    em.set(k, (em.get(k) || 0) + 1);
+  }
+  const bv = new Set(), adj = new Map();
+  for (const [k, c] of em) if (c === 1) {
+    const q = k.split('_'), a = +q[0], d = +q[1]; bv.add(a); bv.add(d);
+    if (!adj.has(a)) adj.set(a, []); adj.get(a).push(d);
+    if (!adj.has(d)) adj.set(d, []); adj.get(d).push(a);
+  }
+  const cx = 0, cz = 0.017, R = 0.075;
+  const ring = [...bv].filter(v => pos.getY(v) > 1.44 && Math.hypot(pos.getX(v) - cx, pos.getZ(v) - cz) < 0.17);
+  if (!ring.length) return 0;
+  const inRing = new Set(ring), order = [], seen = new Set();
+  let cur = ring[0];
+  while (cur !== undefined && !seen.has(cur)) {
+    order.push(cur); seen.add(cur);
+    cur = (adj.get(cur) || []).find(w => inRing.has(w) && !seen.has(w));
+  }
+  const n = order.length;
+  const rad = order.map(v => Math.hypot(pos.getX(v) - cx, pos.getZ(v) - cz));
+  const yy = order.map(v => pos.getY(v));
+  const sm = (arr, w, it) => { let a = arr.slice(); for (let k = 0; k < it; k++) { const b = a.slice(); for (let i = 0; i < n; i++) { let t2 = 0, c2 = 0; for (let j = -w; j <= w; j++) { const t = (i + j + n) % n; t2 += b[t]; c2++; } a[i] = t2 / c2; } } return a; };
+  const radS = sm(rad, 2, 4), yyS = sm(yy, 2, 4);
+  for (let i = 0; i < n; i++) {
+    const v = order[i], dx = pos.getX(v) - cx, dz = pos.getZ(v) - cz, d = Math.hypot(dx, dz) || 1e-6;
+    const r2 = Math.min(radS[i], R);
+    pos.setX(v, cx + dx / d * r2); pos.setZ(v, cz + dz / d * r2); pos.setY(v, yyS[i]);
+  }
+  for (const v of order) for (const w of adj.get(v) || []) {
+    if (inRing.has(w) || pos.getY(w) < 1.40) continue;
+    pos.setX(w, pos.getX(w) * 0.55 + pos.getX(v) * 0.45);
+    pos.setZ(w, pos.getZ(w) * 0.55 + pos.getZ(v) * 0.45);
+  }
+  for (const v of order) for (const w of adj.get(v) || []) {
+    if (inRing.has(w) || pos.getY(w) < 1.40) continue;
+    pos.setX(w, pos.getX(w) * 0.55 + pos.getX(v) * 0.45);
+    pos.setZ(w, pos.getZ(w) * 0.55 + pos.getZ(v) * 0.45);
+  }
+  pos.needsUpdate = true; g.computeVertexNormals(); g.computeBoundingSphere();
+  window.__neckClosed = n;
+  return n;
+}
+function buildUndershirt(mh) {
+  // قميص داخلي مبني من مثلثات الجسم نفسه (نفس الأوزان) — يقفل فتحة رقبة التونيك
+  const body = mh.getObjectByName('Human');
+  if (!body || !body.isSkinnedMesh) return;
+  const g = body.geometry, pos = g.attributes.position, idx = g.index.array;
+  g.computeBoundingBox();
+  const bb = g.boundingBox, h = bb.max.y - bb.min.y, w = bb.max.x - bb.min.x;
+  const y0 = bb.min.y + h * 0.66, y1 = bb.min.y + h * 0.84;
+  const keep = [];
+  for (let f = 0; f < idx.length; f += 3) {
+    let cy = 0, cx = 0;
+    for (let e = 0; e < 3; e++) { const i = idx[f + e]; cy += pos.getY(i); cx += pos.getX(i); }
+    cy /= 3; cx /= 3;
+    if (cy < y0 || cy > y1) continue;
+    if (Math.abs(cx) > w * 0.20) continue;
+    keep.push(idx[f], idx[f + 1], idx[f + 2]);
+  }
+  if (!keep.length) return;
+  const ng = new THREE.BufferGeometry();
+  for (const k in g.attributes) ng.setAttribute(k, g.attributes[k]);
+  ng.setIndex(keep);
+  const mat = new THREE.MeshStandardMaterial({ color: 0x232a33, roughness: 0.92, metalness: 0.05, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 });
+  const mesh = new THREE.SkinnedMesh(ng, mat);
+  mesh.name = 'undershirt';
+  mesh.bindMode = 'attached';
+  mesh.bind(body.skeleton, body.bindMatrix);
+  mesh.frustumCulled = false;
+  mesh.castShadow = false; mesh.receiveShadow = true;
+  mesh.position.copy(body.position); mesh.quaternion.copy(body.quaternion); mesh.scale.copy(body.scale);
+  (body.parent || mh).add(mesh);
+  window.__undershirtTris = keep.length / 3;
+}
 async function setupUALHero(H, body, ual1, ual2) {
   const rig = ual2.scene;
   let sk = window.__ualSkel;
@@ -674,13 +757,13 @@ async function setupUALHero(H, body, ual1, ual2) {
   mh.position.set(0, bu.min.y - bm.min.y * s, 0);
   mh.updateMatrixWorld(true);
   rig.add(mh); rig.updateMatrixWorld(true);
-  setTimeout(() => { try { cullStretched(mh, sk); } catch (e) { console.warn('cull', e && e.message); } }, 1500);
+  try { closeTunicNeck(mh); } catch (e) { console.warn('neck', e && e.message); }
+  if (!new URLSearchParams(location.search).has('nocull')) setTimeout(() => { try { cullStretched(mh, sk); } catch (e) { console.warn('cull', e && e.message); } }, 1500);
   mh.traverse(o => { if (o.isSkinnedMesh) { o.bindMatrix.copy(o.matrixWorld); o.bindMatrixInverse.copy(o.matrixWorld).invert(); o.frustumCulled = false; } if (o.isMesh) { const mm = Array.isArray(o.material) ? o.material[0] : o.material; o.castShadow = !(mm && (mm.transparent || mm.alphaTest > 0)); if (mm) mm.envMapIntensity = 0.6; } });
   window.__ualScene = rig; window.__mhChild = mh;
   model = rig;
   heroRoot = new THREE.Group(); heroRoot.add(rig); scene.add(heroRoot);
   for (const g of H.gear) buildGear(g);
-  buildCollar();
   setBlade(new URLSearchParams(location.search).get('blade') || 'katana');
   mixer = new THREE.AnimationMixer(rig);
   const need = new Set(['Sword_Idle','Walk_Loop','Jog_Fwd_Loop','Sprint_Loop','Sword_Attack','Sword_Regular_A','Sword_Regular_B','Sword_Regular_C','Sword_Regular_Combo','Sword_Heavy_Combo','Sword_Dash','Sword_Block']);
@@ -717,7 +800,6 @@ async function selectHero(i) {
   heroRoot = new THREE.Group(); heroRoot.add(m); scene.add(heroRoot);
   if (headRig) { headRig.scene.position.copy(m.position); headRig.scene.scale.copy(m.scale); headRig.scene.rotation.copy(m.rotation); heroRoot.add(headRig.scene); }
   for (const g of H.gear) buildGear(g);
-  buildCollar();
   if (MH) setBlade(new URLSearchParams(location.search).get('blade') || 'katana');
   if (!MH) { const q = new URLSearchParams(location.search); setBlade(q.get('blade') || 'katana'); await setExtra('brows', 'hair_Brows'); const hr = q.get('hair') || 'SimpleParted'; if (hr !== 'none') await setExtra('hair', 'hair_' + hr); setHood(hr === 'none' && q.get('hood') !== '0'); }
   mixer = new THREE.AnimationMixer(m);
@@ -884,8 +966,9 @@ function buildScabbard() {
   const sc = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.02, 0.82, 10), sm); sc.position.y = -0.38; g.add(sc);
   const gm = METAL(0xc9a043, 0.3, 0.9);
   for (const y of [-0.0, -0.75]) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.031, 0.031, 0.04, 10), gm); b.position.y = y; g.add(b); }
-  g.rotation.z = 1.25;     // مايل على الخصر
-  scabGroup = attach('pelvis', g, [-0.2, -0.03, -0.06], [0, 0, 0]);
+  g.rotation.z = 0.30;     // مايل لتحت ورا شوية، مش طالع أفقي
+  g.rotation.x = -0.22;
+  scabGroup = attach('pelvis', g, [-0.115, 0.02, -0.10], [0, 0, 0]);
 }
 // عباية قصيرة: شبكة بتتحرك بالكود
 let cape = null;
