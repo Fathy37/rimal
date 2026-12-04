@@ -578,6 +578,7 @@ function rebindSkeleton(root, sk) {
   });
   return n;
 }
+const IDLE_CLIP = 'Idle_No_Loop';
 function poseForCull(clip, t) {
   for (const k in actions) { const a = actions[k]; if (a) { a.stop(); a.enabled = false; } }
   const a = actions[clip];
@@ -588,7 +589,7 @@ function poseForCull(clip, t) {
 function cullStretched(mh, sk) {
   const bones = sk.bones, n = bones.length;
   let culled = 0;
-  const POSES = [['Sword_Idle', 0.5], ['Sword_Regular_A', 0.35], ['Sword_Heavy_Combo', 0.7], ['Walk_Loop', 0.4]];
+  const POSES = [['Idle_No_Loop', 0.6], ['Sword_Regular_A', 0.35], ['Sword_Heavy_Combo', 0.7], ['Walk_Loop', 0.4]];
   mh.traverse(o => {
     if (!o.isSkinnedMesh) return;
     // المسح لميش الجسم (Human) بس. أي ميش تاني (هدوم/شعر/عيون/جير) ميتلمسش خالص.
@@ -658,7 +659,7 @@ function cullStretched(mh, sk) {
     }
     if (c) { g.setIndex(out); g.index.needsUpdate = true; g.computeVertexNormals(); g.computeBoundingSphere(); culled += c; }
   });
-  play('Sword_Idle', 0);
+  play(IDLE_CLIP, 0);
   window.__culled = culled;
   return culled;
 }
@@ -678,7 +679,7 @@ function closeTunicNeck(mh) {
     if (!adj.has(d)) adj.set(d, []); adj.get(d).push(a);
   }
   const cx = 0, cz = 0.017, R = 0.075;
-  const ring = [...bv].filter(v => pos.getY(v) > 1.44 && Math.hypot(pos.getX(v) - cx, pos.getZ(v) - cz) < 0.17);
+  const ring = [...bv].filter(v => pos.getY(v) > 1.42 && Math.hypot(pos.getX(v) - cx, pos.getZ(v) - cz) < 0.17);
   if (!ring.length) return 0;
   const inRing = new Set(ring), order = [], seen = new Set();
   let cur = ring[0];
@@ -690,7 +691,7 @@ function closeTunicNeck(mh) {
   const rad = order.map(v => Math.hypot(pos.getX(v) - cx, pos.getZ(v) - cz));
   const yy = order.map(v => pos.getY(v));
   const sm = (arr, w, it) => { let a = arr.slice(); for (let k = 0; k < it; k++) { const b = a.slice(); for (let i = 0; i < n; i++) { let t2 = 0, c2 = 0; for (let j = -w; j <= w; j++) { const t = (i + j + n) % n; t2 += b[t]; c2++; } a[i] = t2 / c2; } } return a; };
-  const radS = sm(rad, 2, 4), yyS = sm(yy, 2, 4);
+  const radS = sm(rad, 3, 7), yyS = sm(yy, 3, 7);
   for (let i = 0; i < n; i++) {
     const v = order[i], dx = pos.getX(v) - cx, dz = pos.getZ(v) - cz, d = Math.hypot(dx, dz) || 1e-6;
     const r2 = Math.min(radS[i], R);
@@ -766,11 +767,11 @@ async function setupUALHero(H, body, ual1, ual2) {
   for (const g of H.gear) buildGear(g);
   setBlade(new URLSearchParams(location.search).get('blade') || 'katana');
   mixer = new THREE.AnimationMixer(rig);
-  const need = new Set(['Sword_Idle','Walk_Loop','Jog_Fwd_Loop','Sprint_Loop','Sword_Attack','Sword_Regular_A','Sword_Regular_B','Sword_Regular_C','Sword_Regular_Combo','Sword_Heavy_Combo','Sword_Dash','Sword_Block']);
+  const need = new Set([IDLE_CLIP,'Sword_Idle','Walk_Loop','Jog_Fwd_Loop','Sprint_Loop','Sword_Attack','Sword_Regular_A','Sword_Regular_B','Sword_Regular_C','Sword_Regular_Combo','Sword_Heavy_Combo','Sword_Dash','Sword_Block']);
   H.skills.forEach(s2 => need.add(s2.clip));
   for (const cn of need) { const c = ual2.animations.find(x => x.name === cn) || ual1.animations.find(x => x.name === cn); if (c) actions[cn] = mixer.clipAction(c); }
   buildSkillButtons(H);
-  play('Sword_Idle', 0);
+  play(IDLE_CLIP, 0);
   document.getElementById('sdesc').textContent = 'اختار مهارة';
   ready = true;
 }
@@ -807,7 +808,7 @@ async function selectHero(i) {
   const mhAnims = MH ? body.animations : [];
   for (const cn of need) { if (MH) { const cm = mhAnims.find(x => x.name === cn); if (cm) { actions[cn] = mixer.clipAction(cm); continue; } } const c2 = ual2.animations.find(x => x.name === cn) || ual1.animations.find(x => x.name === cn); if (c2 && MH) { const rc = retargetWorld(c2, ual2.animations.includes(c2) ? ual2.scene : ual1.scene, m); if (rc) actions[cn] = mixer.clipAction(rc); continue; } if (c2) { actions[cn] = mixer.clipAction(retargetClip(c2, true)); continue; } const c = lib.animations.find(x => x.name === cn); if (c) actions[cn] = mixer.clipAction(retargetClip(c)); }
   buildSkillButtons(H);
-  play('Sword_Idle', 0);
+  play(IDLE_CLIP, 0);
   document.getElementById('sdesc').textContent = 'اختار مهارة';
   ready = true;
 }
@@ -961,14 +962,18 @@ function setDrawn(drawn) {
   if (scabGroup) scabGroup.visible = !drawn;
 }
 function buildScabbard() {
-  const g = new THREE.Group();
+  const g = new THREE.Group(); g.name = 'scabbardG';
   const sm = M(0x2a1a12, 0.7); sm.map = leatherTex();
   const sc = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.02, 0.82, 10), sm); sc.position.y = -0.38; g.add(sc);
   const gm = METAL(0xc9a043, 0.3, 0.9);
   for (const y of [-0.0, -0.75]) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.031, 0.031, 0.04, 10), gm); b.position.y = y; g.add(b); }
-  g.rotation.z = 0.30;     // مايل لتحت ورا شوية، مش طالع أفقي
-  g.rotation.x = -0.22;
-  scabGroup = attach('pelvis', g, [-0.115, 0.02, -0.10], [0, 0, 0]);
+  const gripM = M(0x3a2a1c, 0.85); gripM.map = leatherTex();
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.017, 0.13, 8), gripM); grip.position.y = 0.085; g.add(grip);
+  const pom = new THREE.Mesh(new THREE.SphereGeometry(0.027, 10, 8), gm); pom.position.y = 0.155; g.add(pom);
+  const guard = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.02, 0.032), gm); guard.position.y = 0.012; g.add(guard);
+  g.rotation.z = 0.15;
+  g.rotation.x = -0.75;
+  scabGroup = attach('pelvis', g, [-0.17, 0.03, -0.05], [0, 0, 0]);
 }
 // عباية قصيرة: شبكة بتتحرك بالكود
 let cape = null;
@@ -1129,7 +1134,7 @@ function tick(dt) {
   mk('بالقلنسوة', () => { setExtra('hair', null); setHood(true); });
 }
 window.RT = { cam: () => cam, sc: () => scene, get mixer() { return mixer; }, retargetWorld, captureRest, THREE, get model() { return model; }, ual: () => window.__ual2 };
-window.ROSTER = { setBlade, setExtra, setHood,  headinfo() { const h = model.getObjectByName('HeadCut'); if (!h) return 'none'; const g = h.geometry; g.computeBoundingBox(); return [g.attributes.position.count, g.boundingBox.min.toArray(), g.boundingBox.max.toArray(), h.material.type, !!h.material.map, h.material.transparent, h.material.opacity, h.material.alphaTest, h.visible]; }, meshes() { const out = []; model.traverse(o => { if (o.isMesh) { const b = new THREE.Box3().setFromObject(o); out.push([o.name, o.visible, +b.min.y.toFixed(2), +b.max.y.toFixed(2), +b.min.x.toFixed(2), +b.max.x.toFixed(2)]); } }); return out; }, hide(re) { model.traverse(o => { if (o.isMesh && new RegExp(re).test(o.name)) o.visible = false; }); }, dbg() { const h = model.getObjectByName('hand_r'); h.updateMatrixWorld(true); const out = {}; h.traverse(o => { if (o.isBone) { const v = new THREE.Vector3(); o.getWorldPosition(v); h.worldToLocal(v); out[o.name] = v.toArray().map(x => +(x / 1).toFixed(4)); } }); const ws = new THREE.Vector3(); h.getWorldScale(ws); out._ws = ws.x; return out; }, angle(a) { camBase = a; camSway = 0; }, play(n) { play(n, 0); }, closeup(v) { camClose = v; }, focus(v) { camFocus = v; }, hand: () => handPos('r').toArray(), camAt(p, t) { window.__camLock = p.concat(t); }, grip(a, p) { if (swordGroup) { swordGroup.rotation.set(a[0] * Math.PI / 180, a[1] * Math.PI / 180, a[2] * Math.PI / 180); const ws = new THREE.Vector3(); const hb = model.getObjectByName('hand_r'); if (hb) hb.getWorldScale(ws); swordGroup.position.set(p[0] / ws.x, p[1] / ws.x, p[2] / ws.x); } }, select: selectHero, cast, step(n, dt = 1 / 30) { for (let i = 0; i < n; i++) tick(dt); renderer.render(scene, cam); }, ready: () => ready, count: HEROES.length, heroes: HEROES.map(h => h.name) };
+window.ROSTER = { scabTune(z, x, px, py, pz) { const g = model.getObjectByName('scabbardG'); if (!g) return 'none'; g.rotation.z = z; g.rotation.x = x; if (px !== undefined) g.position.set(px, py, pz); return [g.rotation.z, g.rotation.x, g.position.toArray().map(v => +v.toFixed(3))]; }, playAny(n) { if (!actions[n]) { const c = (window.__ual2 && window.__ual2.animations.find(x => x.name === n)) || (window.__ual1 && window.__ual1.animations.find(x => x.name === n)); if (c && mixer) actions[n] = mixer.clipAction(c); } play(n, 0); }, setBlade, setExtra, setHood,  headinfo() { const h = model.getObjectByName('HeadCut'); if (!h) return 'none'; const g = h.geometry; g.computeBoundingBox(); return [g.attributes.position.count, g.boundingBox.min.toArray(), g.boundingBox.max.toArray(), h.material.type, !!h.material.map, h.material.transparent, h.material.opacity, h.material.alphaTest, h.visible]; }, meshes() { const out = []; model.traverse(o => { if (o.isMesh) { const b = new THREE.Box3().setFromObject(o); out.push([o.name, o.visible, +b.min.y.toFixed(2), +b.max.y.toFixed(2), +b.min.x.toFixed(2), +b.max.x.toFixed(2)]); } }); return out; }, hide(re) { model.traverse(o => { if (o.isMesh && new RegExp(re).test(o.name)) o.visible = false; }); }, dbg() { const h = model.getObjectByName('hand_r'); h.updateMatrixWorld(true); const out = {}; h.traverse(o => { if (o.isBone) { const v = new THREE.Vector3(); o.getWorldPosition(v); h.worldToLocal(v); out[o.name] = v.toArray().map(x => +(x / 1).toFixed(4)); } }); const ws = new THREE.Vector3(); h.getWorldScale(ws); out._ws = ws.x; return out; }, angle(a) { camBase = a; camSway = 0; }, play(n) { play(n, 0); }, closeup(v) { camClose = v; }, focus(v) { camFocus = v; }, hand: () => handPos('r').toArray(), camAt(p, t) { window.__camLock = p.concat(t); }, grip(a, p) { if (swordGroup) { swordGroup.rotation.set(a[0] * Math.PI / 180, a[1] * Math.PI / 180, a[2] * Math.PI / 180); const ws = new THREE.Vector3(); const hb = model.getObjectByName('hand_r'); if (hb) hb.getWorldScale(ws); swordGroup.position.set(p[0] / ws.x, p[1] / ws.x, p[2] / ws.x); } }, select: selectHero, cast, step(n, dt = 1 / 30) { for (let i = 0; i < n; i++) tick(dt); renderer.render(scene, cam); }, ready: () => ready, count: HEROES.length, heroes: HEROES.map(h => h.name) };
 canvas.addEventListener('pointerdown', e => { drag = e.clientX; });
 addEventListener('pointerup', () => { drag = null; });
 addEventListener('pointermove', e => { if (drag != null) { camBase -= (e.clientX - drag) * 0.01; drag = e.clientX; } });
