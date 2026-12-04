@@ -204,7 +204,8 @@ const base = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.12, 14), wo
 base.position.y = 0.06;
 dummy.add(post, arms, sack, base);
 dummy.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-dummy.position.set(1.35, 0, -1.05);
+dummy.position.set(1.30, 0, -1.35);
+dummy.scale.setScalar(0.82);
 dummy.rotation.y = -0.9;
 scene.add(dummy);
 
