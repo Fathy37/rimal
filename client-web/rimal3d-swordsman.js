@@ -694,6 +694,8 @@ function play(name, fade = 0.2) {
   a.setEffectiveWeight(1).setEffectiveTimeScale(1);
   if (prev && prev !== a) prev.crossFadeTo(a, fade, false);
   a.play(); current = name;
+  // وقفة/مشي = السيف في الغمد، ضربة/سلسلة/مهارة = السيف مسحوب في الإيد
+  setDrawn(!/^Sword_Idle$|_Loop$/.test(name));
   if (once) { const my = a; later(() => { if (current === name) play('Sword_Idle', 0.25); }, Math.max(400, a.getClip().duration * 1000 - 100)); }
 }
 function handPos(side = 'r') { const h = model.getObjectByName('hand_' + side); const p = new THREE.Vector3(); if (h) h.getWorldPosition(p); return p; }
@@ -817,6 +819,11 @@ async function setBlade(kind) {
   const t = P(B.tip[0], B.tip[1]); g.getObjectByName('swtip').position.set(t[0], t[1], 0);
   g.getObjectByName('swmid').position.set(t[0] * 0.6, t[1] * 0.6, 0); g.getObjectByName('swbase').position.set(0, t[1] * 0.2, 0);
 }
+let scabGroup = null;
+function setDrawn(drawn) {
+  if (swordGroup) swordGroup.visible = drawn;
+  if (scabGroup) scabGroup.visible = !drawn;
+}
 function buildScabbard() {
   const g = new THREE.Group();
   const sm = M(0x2a1a12, 0.7); sm.map = leatherTex();
@@ -824,7 +831,7 @@ function buildScabbard() {
   const gm = METAL(0xc9a043, 0.3, 0.9);
   for (const y of [-0.0, -0.75]) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.031, 0.031, 0.04, 10), gm); b.position.y = y; g.add(b); }
   g.rotation.z = 1.25;     // مايل على الخصر
-  attach('pelvis', g, [-0.2, -0.03, -0.06], [0, 0, 0]);
+  scabGroup = attach('pelvis', g, [-0.2, -0.03, -0.06], [0, 0, 0]);
 }
 // عباية قصيرة: شبكة بتتحرك بالكود
 let cape = null;
