@@ -381,7 +381,7 @@ function remoteMesh(p) {
   ctx.fillStyle = '#ffe0a8'; ctx.font = 'bold 32px Tahoma'; ctx.textAlign = 'center';
   ctx.fillText(p.n, 128, 45);
   const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthTest: true, depthWrite: false }));
-  spr.position.y = 1.62; spr.scale.set(0.78, 0.20, 1); g.add(spr);
+  spr.position.y = 1.45; spr.scale.set(0.52, 0.13, 1); g.add(spr);
   scene.add(g);
   return g;
 }
@@ -406,6 +406,8 @@ function handleNet(m) {
       const w = toWorld(p.x, p.y);
       const rec = net.players.get(p.id) || { x: p.x, y: p.y, hp: p.hp, mhp: p.mhp, n: p.n, mesh: null, wx: w.wx, wz: w.wz };
       rec.x = p.x; rec.y = p.y; rec.hp = p.hp; rec.mhp = p.mhp; rec.n = p.n; rec.wx = w.wx; rec.wz = w.wz; rec.dead = p.dead;
+      const jx = ((p.id * 37) % 7 - 3) * 0.16, jz = ((p.id * 53) % 7 - 3) * 0.16;
+      rec.wx += jx; rec.wz += jz;
       if (p.id !== net.me && !rec.mesh) rec.mesh = remoteMesh(p);
       net.players.set(p.id, rec);
       if (p.id === net.me) { net.target.x = w.wx; net.target.z = w.wz; net.hp = p.hp; net.mhp = p.mhp; }
