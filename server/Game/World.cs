@@ -564,6 +564,9 @@ public sealed class World
         session.NotifyProgress(p.Level, p.Xp, p.XpForNextLevel, p.Coins);
     }
 
+    /// <summary>لقطة للاعبين المتصلين — بتُستخدم في /api/world كدليل من السيرفر.</summary>
+    public object[] PlayersWire() => _entered.ToArray().Where(s => s.Player != null).Select(s => s.Player!.ToWire()).ToArray();
+
     private void SendSnapshot()
     {
         if (_entered.Count == 0) return;

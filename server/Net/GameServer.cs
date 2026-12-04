@@ -109,6 +109,10 @@ public sealed class GameServer
         {
             payload = _dummy.State();
         }
+        else if (path == "/api/world" && ctx.Request.HttpMethod == "GET")
+        {
+            payload = new { players = _world.PlayersWire(), serverTime = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() };
+        }
         else if (path == "/api/dummy/hit" && ctx.Request.HttpMethod == "POST")
         {
             payload = _dummy.Hit();
