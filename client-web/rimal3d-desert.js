@@ -204,8 +204,8 @@ const base = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.12, 14), wo
 base.position.y = 0.06;
 dummy.add(post, arms, sack, base);
 dummy.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-dummy.position.set(1.55, 0, 0.35);
-dummy.rotation.y = -0.55;
+dummy.position.set(1.35, 0, -1.05);
+dummy.rotation.y = -0.9;
 scene.add(dummy);
 
 const MAXHP = 120;
@@ -221,7 +221,7 @@ style.textContent = `#hud{position:fixed;top:86px;right:14px;background:rgba(24,
 .dmg{position:fixed;font-weight:bold;font-size:22px;color:#ffd27a;text-shadow:0 2px 6px #000;pointer-events:none;transition:transform .8s ease-out,opacity .8s}`;
 document.head.appendChild(style);
 const hpbar = hud.querySelector('#hpbar'), hptext = hud.querySelector('#hptext');
-function updHud() { hpbar.style.width = Math.max(0, hp / MAXHP * 100) + '%'; hptext.textContent = Math.max(0, hp) + ' / ' + MAXHP; }
+function updHud() { hpbar.style.width = Math.max(0, hp / MAXHP * 100) + '%'; hptext.innerHTML = '<span dir="ltr">' + Math.max(0, hp) + ' / ' + MAXHP + '</span>'; }
 updHud();
 
 const dummyPos = new THREE.Vector3();
@@ -250,7 +250,7 @@ function strike() {
     popDamage(dmg);
     updHud();
     sack.rotation.z = 0.25; dummy.rotation.y = -0.42;
-    setTimeout(() => { sack.rotation.z = 0; dummy.rotation.y = -0.55; }, 180);
+    setTimeout(() => { sack.rotation.z = 0; dummy.rotation.y = -0.9; }, 180);
     if (hp <= 0) {
       hp = MAXHP;
       setTimeout(() => { updHud(); }, 700);
