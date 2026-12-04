@@ -73,3 +73,20 @@ Three.js r160 (`client-web/vendor/three.module.js`, `GLTFLoader.js`,
 - Universal Animation Library 1 and 2 (Quaternius, CC0): quaternius.itch.io/universal-animation-library, quaternius.itch.io/universal-animation-library-2 (ual1.glb, ual2.glb)
 - Hair, beard and eyebrows from Universal Base Characters (Quaternius, CC0): hair_*.glb
 - 3D Fantasy Weapons Pack by polyyai (CC0, AI-generated per its readme): polyyai.itch.io/3d-fantasy-weapons-pack (w_katana.glb, w_falchion.glb, w_cutlass.glb, w_longsword.glb unused)
+
+## Hero model — MakeHuman (CC0)
+`client-web/assets/models/hero_mh.glb` is built from **MakeHuman** (http://www.makehumancommunity.org),
+which is **CC0 1.0** (its base mesh, targets and system assets are released to the public domain):
+- MakeHuman 1.2.0 base mesh + body targets (age/height/muscle/proportions), CC0.
+- `makehuman_system_assets` pack (skin, eyes, teeth, tongue, clothes library), CC0 1.0 —
+  https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html
+- `suits02` clothing pack by **RehmanPolanski**, CC0 1.0 —
+  https://static.makehumancommunity.org/assets/assetpacks/suits02.html
+  (tunic, pants and boots used by the hero).
+- Mesh assembled with the **MPFB (MakeHuman Plugin For Blender)** 2.0.x add-on,
+  **CC0/GPL-compatible**, https://extensions.blender.org/add-ons/mpfb/ .
+- Animations: Quaternius Universal Animation Library (CC0), as listed above. The
+  browser rebinds the MakeHuman skin weights onto the UAL skeleton at runtime; that
+  code (`setupUALHero`, `rebindSkeleton`, `cullStretched`) is original.
+- Skin/eye textures come from the MakeHuman system assets (CC0) and are downscaled
+  for the web build.
