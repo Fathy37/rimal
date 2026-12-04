@@ -22,7 +22,7 @@ scene.background = new THREE.Color(0xf0d3a6);
 scene.fog = new THREE.Fog(0xf0d3a6, 30, 170);
 
 const cam = new THREE.PerspectiveCamera(38, 1, 0.1, 600);
-cam.position.set(0.95, 1.5, 2.05);
+cam.position.set(0, 3.1, 6.0);
 const camTarget = new THREE.Vector3(0, 1.0, 0);
 
 // ---------- المشهد الصحراوي: رمل أفتح من الشخصية ----------
@@ -328,14 +328,10 @@ function resize() {
 addEventListener('resize', resize); resize();
 
 const clock = new THREE.Clock();
-let orbit = 0;
 const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
 function tick() {
   const dt = Math.min(clock.getDelta(), 0.05);
   mixer.update(dt);
-  orbit += dt * 0.10;
-  cam.position.set(Math.sin(orbit) * 0.55 + 0.95, 1.5, Math.cos(orbit) * 0.55 + 2.05);
-  cam.lookAt(camTarget);
   renderer.render(scene, cam);
   requestAnimationFrame(tick);
 }
@@ -367,23 +363,64 @@ netHud.style.cssText = 'position:fixed;top:152px;right:14px;background:rgba(24,1
 document.body.appendChild(netHud);
 netHud.innerHTML = 'بنتصل بالسيرفر...';
 
-function remoteMesh(p) {
-  const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.19, 0.62, 6, 12),
-    new THREE.MeshStandardMaterial({ color: 0x7a5230, roughness: 0.9 }));
-  body.position.y = 0.66; body.castShadow = true; g.add(body);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 14, 12),
-    new THREE.MeshStandardMaterial({ color: 0xc79a6a, roughness: 0.8 }));
-  head.position.y = 1.22; head.castShadow = true; g.add(head);
+// نسخة كاملة من نفس موديل الفارس لكل لاعب تاني (سكيند ميش بنسخ عضم)
+function cloneSkinned(source) {
+  const srcLookup = new Map(), cloneLookup = new Map();
+  const clone = source.clone();
+  (function walk(a, b) {
+    srcLookup.set(b, a); cloneLookup.set(a, b);
+    for (let i = 0; i < a.children.length; i++) walk(a.children[i], b.children[i]);
+  })(source, clone);
+  clone.traverse(node => {
+    if (!node.isSkinnedMesh) return;
+    const src = srcLookup.get(node);
+    const bones = src.skeleton.bones;
+    node.bindMode = src.bindMode;
+    node.bindMatrix.copy(src.bindMatrix);
+    node.bindMatrixInverse.copy(src.bindMatrixInverse);
+    node.skeleton = src.skeleton.clone();
+    node.skeleton.bones = bones.map(b => cloneLookup.get(b));
+    node.bind(node.skeleton, node.bindMatrix);
+  });
+  return clone;
+}
+
+function nameSprite(name) {
   const c = document.createElement('canvas'); c.width = 256; c.height = 64;
   const ctx = c.getContext('2d');
   ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(0, 8, 256, 48);
   ctx.fillStyle = '#ffe0a8'; ctx.font = 'bold 32px Tahoma'; ctx.textAlign = 'center';
-  ctx.fillText(p.n, 128, 45);
+  ctx.fillText(name, 128, 45);
   const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthTest: true, depthWrite: false }));
-  spr.position.y = 1.45; spr.scale.set(0.52, 0.13, 1); g.add(spr);
+  spr.position.y = 2.12; spr.scale.set(0.62, 0.155, 1);
+  return spr;
+}
+
+function remoteMesh(p) {
+  const g = new THREE.Group();
+  const body = cloneSkinned(model);
+  body.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
+  g.add(body);
+  const mx = new THREE.AnimationMixer(body);
+  const acts = {};
+  const idleC = clips.get('Idle_Loop'), walkC = clips.get('Walk_Loop');
+  if (idleC) acts.idle = mx.clipAction(idleC);
+  if (walkC) acts.walk = mx.clipAction(walkC);
+  if (acts.idle) { acts.idle.play(); }
+  g.userData.anim = { mixer: mx, acts, cur: acts.idle ? 'idle' : null };
+  g.add(nameSprite(p.n));
   scene.add(g);
   return g;
+}
+
+function setRemoteAnim(g, key) {
+  const a = g && g.userData && g.userData.anim;
+  if (!a || !a.acts[key] || a.cur === key) return;
+  const next = a.acts[key];
+  const prev = a.cur && a.acts[a.cur];
+  next.reset(); next.setEffectiveWeight(1); next.play();
+  if (prev) next.crossFadeFrom(prev, 0.2, false);
+  a.cur = key;
 }
 
 function netHudUpdate() {
@@ -404,8 +441,8 @@ function handleNet(m) {
     for (const p of m.ps) {
       seen.add(p.id);
       const w = toWorld(p.x, p.y);
-      const rec = net.players.get(p.id) || { x: p.x, y: p.y, hp: p.hp, mhp: p.mhp, n: p.n, mesh: null, wx: w.wx, wz: w.wz };
-      rec.x = p.x; rec.y = p.y; rec.hp = p.hp; rec.mhp = p.mhp; rec.n = p.n; rec.wx = w.wx; rec.wz = w.wz; rec.dead = p.dead;
+      const rec = net.players.get(p.id) || { id: p.id, x: p.x, y: p.y, hp: p.hp, mhp: p.mhp, n: p.n, mesh: null, wx: w.wx, wz: w.wz };
+      rec.id = p.id; rec.x = p.x; rec.y = p.y; rec.hp = p.hp; rec.mhp = p.mhp; rec.n = p.n; rec.wx = w.wx; rec.wz = w.wz; rec.dead = p.dead;
       const jx = ((p.id * 37) % 7 - 3) * 0.16, jz = ((p.id * 53) % 7 - 3) * 0.16;
       rec.wx += jx; rec.wz += jz;
       if (p.id !== net.me && !rec.mesh) rec.mesh = remoteMesh(p);
@@ -479,19 +516,53 @@ atkBtn.style.background = '#8a3a2a';
 atkBtn.onclick = netAttack;
 bar.appendChild(atkBtn);
 
-const heroLerp = () => {
+// ---------- كاميرا لعبة: من ورا اللاعب، بعيدة، بتشوف الأرض واللاعبين ----------
+let CAM_DIST = 5.6, CAM_HEIGHT = 3.1;
+let facingYaw = 0, camYaw = 0, lastTs = 0;
+addEventListener('wheel', e => {
+  CAM_DIST = Math.max(3.0, Math.min(14, CAM_DIST + Math.sign(e.deltaY) * 0.8));
+}, { passive: true });
+
+const heroTick = (ts) => {
+  const dt = lastTs ? Math.min((ts - lastTs) / 1000, 0.05) : 0.016;
+  lastTs = ts;
+  const px = hero.position.x, pz = hero.position.z;
   hero.position.x += (net.target.x - hero.position.x) * 0.25;
   hero.position.z += (net.target.z - hero.position.z) * 0.25;
+  const mx2 = hero.position.x - px, mz2 = hero.position.z - pz;
+  if (mx2 * mx2 + mz2 * mz2 > 0.00002) {
+    facingYaw = Math.atan2(mx2, mz2);
+    hero.rotation.y = facingYaw;
+  }
+  // الكاميرا بتيجي ورا اتجاه اللاعب وتلحق بالراحة
+  let d = facingYaw - camYaw;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  camYaw += d * Math.min(1, dt * 3.2);
+  const wantX = hero.position.x - Math.sin(camYaw) * CAM_DIST;
+  const wantZ = hero.position.z - Math.cos(camYaw) * CAM_DIST;
+  const k = Math.min(1, dt * 5);
+  cam.position.x += (wantX - cam.position.x) * k;
+  cam.position.z += (wantZ - cam.position.z) * k;
+  cam.position.y += (hero.position.y + CAM_HEIGHT - cam.position.y) * k;
+  camTarget.set(hero.position.x, 1.15, hero.position.z);
+  cam.lookAt(camTarget);
+
   for (const rec of net.players.values()) {
     if (!rec.mesh) continue;
+    const beforeX = rec.mesh.position.x, beforeZ = rec.mesh.position.z;
     rec.mesh.position.x += (rec.wx - rec.mesh.position.x) * 0.25;
     rec.mesh.position.z += (rec.wz - rec.mesh.position.z) * 0.25;
-    rec.mesh.rotation.y = Math.atan2(hero.position.x - rec.mesh.position.x, hero.position.z - rec.mesh.position.z);
+    const moved = Math.hypot(rec.mesh.position.x - beforeX, rec.mesh.position.z - beforeZ);
+    if (rec.id !== net.me) rec.mesh.rotation.y = Math.atan2(hero.position.x - rec.mesh.position.x, hero.position.z - rec.mesh.position.z);
+    if (rec.mesh.userData.anim) {
+      rec.mesh.userData.anim.mixer.update(dt);
+      setRemoteAnim(rec.mesh, moved > 0.004 ? 'walk' : 'idle');
+    }
   }
-  camTarget.set(hero.position.x, 1.0, hero.position.z);
-  cam.position.x = hero.position.x + Math.sin(orbit) * 0.55 + 0.95;
-  cam.position.z = hero.position.z + Math.cos(orbit) * 0.55 + 2.05;
-  requestAnimationFrame(heroLerp);
+  requestAnimationFrame(heroTick);
+};
+requestAnimationFrame(heroTick);
 };
 requestAnimationFrame(heroLerp);
 
