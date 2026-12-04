@@ -130,11 +130,6 @@ const greaveMat = new THREE.MeshStandardMaterial({ color: 0x5b3a22, roughness: 1
   c.add(g);
 });
 
-// غطرة: قطعة قماش نازلة ورا الراس على الكتفين
-const ghutra = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.52, 1, 1), clothMat);
-ghutra.castShadow = true;
-scene.add(ghutra);
-
 // ---------- سيف في hand_r ----------
 const hand = model.getObjectByName('hand_r');
 let swordWrap = null;
