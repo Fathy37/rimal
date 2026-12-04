@@ -124,11 +124,16 @@ const greaveMat = new THREE.MeshStandardMaterial({ color: 0x5b3a22, roughness: 1
 [calfL, calfR].forEach(c => {
   if (!c) return;
   const len = c.children.length ? c.children[0].position.length() : 40;
-  const g = new THREE.Mesh(new THREE.CylinderGeometry(0.075 / S, 0.062 / S, len * 0.98, 14, 1, true), greaveMat);
-  g.position.set(0, len * 0.5, 0);
+  const g = new THREE.Mesh(new THREE.CylinderGeometry(0.056 / S, 0.048 / S, len * 0.95, 14, 1, true), greaveMat);
+  g.position.set(0, len * 0.45, 0);
   g.castShadow = true;
   c.add(g);
 });
+
+// غطرة: قطعة قماش نازلة ورا الراس على الكتفين
+const ghutra = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.52, 1, 1), clothMat);
+ghutra.castShadow = true;
+scene.add(ghutra);
 
 // ---------- سيف في hand_r ----------
 const hand = model.getObjectByName('hand_r');
