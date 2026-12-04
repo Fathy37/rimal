@@ -369,19 +369,19 @@ netHud.innerHTML = 'بنتصل بالسيرفر...';
 
 function remoteMesh(p) {
   const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.72, 6, 12),
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.19, 0.62, 6, 12),
     new THREE.MeshStandardMaterial({ color: 0x7a5230, roughness: 0.9 }));
-  body.position.y = 0.72; body.castShadow = true; g.add(body);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.145, 14, 12),
+  body.position.y = 0.66; body.castShadow = true; g.add(body);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 14, 12),
     new THREE.MeshStandardMaterial({ color: 0xc79a6a, roughness: 0.8 }));
-  head.position.y = 1.36; head.castShadow = true; g.add(head);
+  head.position.y = 1.22; head.castShadow = true; g.add(head);
   const c = document.createElement('canvas'); c.width = 256; c.height = 64;
   const ctx = c.getContext('2d');
   ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(0, 8, 256, 48);
   ctx.fillStyle = '#ffe0a8'; ctx.font = 'bold 32px Tahoma'; ctx.textAlign = 'center';
   ctx.fillText(p.n, 128, 45);
-  const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthTest: false }));
-  spr.position.y = 1.75; spr.scale.set(1.5, 0.38, 1); g.add(spr);
+  const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthTest: true, depthWrite: false }));
+  spr.position.y = 1.62; spr.scale.set(0.78, 0.20, 1); g.add(spr);
   scene.add(g);
   return g;
 }
