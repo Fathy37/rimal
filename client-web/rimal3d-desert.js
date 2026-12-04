@@ -78,7 +78,10 @@ model.updateMatrixWorld(true);
 bb = new THREE.Box3().setFromObject(model);
 model.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
 model.traverse(o => {
-  if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; }
+  if (o.isMesh) {
+    o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
+    if (/Head_Hood/i.test(o.name)) o.visible = false;
+  }
 });
 scene.add(model);
 
@@ -146,7 +149,7 @@ if (cutlassG && hand) {
   swordWrap = new THREE.Group();
   swordWrap.add(inner);
   swordWrap.scale.setScalar(1 / S);
-  swordWrap.rotation.set(-0.25, 0, 0);
+  swordWrap.rotation.set(0.32, 0, 0);
   hand.add(swordWrap);
 }
 
