@@ -80,6 +80,7 @@ model.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z)
 model.traverse(o => {
   if (o.isMesh) {
     o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
+    if (/Head_Hood/i.test(o.name)) o.visible = false;
   }
 });
 scene.add(model);
@@ -123,8 +124,14 @@ wrap2.rotation.set(Math.PI / 2 - 0.12, 0, -0.12); wrap2.position.y = -0.05;
 turban.add(cap); turban.add(wrap1); turban.add(wrap2);
 turban.traverse(o => { if (o.isMesh) o.castShadow = true; });
 scene.add(turban);
+const veil = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.088, 0.115, 0.20, 18, 1, true),
+  new THREE.MeshStandardMaterial({ color: 0xbf9d6d, roughness: 1, side: THREE.DoubleSide })
+);
+veil.castShadow = true;
+scene.add(veil);
 const tail = new THREE.Mesh(
-  new THREE.ConeGeometry(0.20, 0.34, 18, 1, true),
+  new THREE.ConeGeometry(0.30, 0.46, 20, 1, true),
   new THREE.MeshStandardMaterial({ color: 0xb9976a, roughness: 1, side: THREE.DoubleSide })
 );
 tail.castShadow = true;
@@ -151,7 +158,7 @@ if (cutlassG && hand) {
   swordWrap = new THREE.Group();
   swordWrap.add(inner);
   swordWrap.scale.setScalar(1 / S);
-  swordWrap.rotation.set(0.32, 0, 0);
+  swordWrap.rotation.set(0.75, 0, 0);
   hand.add(swordWrap);
 }
 
