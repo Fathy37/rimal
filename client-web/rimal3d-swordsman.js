@@ -336,7 +336,7 @@ const METAL = (c, r = 0.25, m = 1) => M(c, r, m, { envMap: envTex(), envMapInten
 const HEROES = [
   { id: 'sayyaf', name: 'السياف', role: 'ضرر قريب سريع', body: 'male', model: 'hero_ual', flip: false, tint: 'none',
     look: { tunic: 0x2b3f63, pants: 0xe2d6b8, boots: 0x3a2616, sash: 0xb3262e, wrap: 0xb3262e, hem: 0.33, sleeves: true, head: 'band', cloth: true },
-    gear: ['sword', 'scabbard'],
+    gear: ['sword'],
     skills: [
       { n: 'ضربة خاطفة', d: 'ضربة سريعة. كل ضربة بتزوّد سرعة السياف شوية.', clip: 'Sword_Regular_B', fx: 'quick', c: 0x9fd8ff },
       { n: 'سلسلة النصل', d: 'تلات ضربات ورا بعض، وكل ضربة أسرع وأقوى من اللي قبلها.', clip: 'Sword_Regular_Combo', fx: 'chain', c: 0xffd27a, sig: true },
@@ -586,6 +586,23 @@ function poseForCull(clip, t) {
   if (mixer) mixer.update(0);
   model.updateMatrixWorld(true);
 }
+function snapArmWeights(mh) {
+  const body = mh.getObjectByName('Human');
+  if (!body || !body.geometry) return 0;
+  const g = body.geometry, pos = g.attributes.position, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+  let n = 0;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i), ax = Math.abs(pos.getX(i));
+    if (y < 0.80 || ax < 0.09) continue;
+    let bw = -1, bi = 0;
+    for (let k = 0; k < 4; k++) { const w = sw.getComponent(i, k); if (w > bw) { bw = w; bi = si.getComponent(i, k); } }
+    for (let k = 0; k < 4; k++) { si.setComponent(i, k, k === 0 ? bi : 0); sw.setComponent(i, k, k === 0 ? 1 : 0); }
+    n++;
+  }
+  sw.needsUpdate = true; si.needsUpdate = true;
+  window.__snapped = n;
+  return n;
+}
 function cullStretched(mh, sk) {
   const bones = sk.bones, n = bones.length;
   let culled = 0;
@@ -625,7 +642,9 @@ function cullStretched(mh, sk) {
       const a = src[f], b = src[f + 1], d = src[f + 2];
       // منطقة الرقبة العمودية: محمية من المسح (هي الظاهرة فوق فتحة التونيك)
       const py = (pos.getY(a) + pos.getY(b) + pos.getY(d)) / 3, px = Math.abs((pos.getX(a) + pos.getX(b) + pos.getX(d)) / 3);
+      const pz = Math.abs((pos.getZ(a) + pos.getZ(b) + pos.getZ(d)) / 3);
       if (py > 1.20 && py < 1.72 && px < 0.18) continue;
+      if (py > 1.02 && py < 1.72 && px < 0.36 && pz < 0.30) continue;
       const es = [Math.sqrt(d2(a, b, sp)), Math.sqrt(d2(b, d, sp)), Math.sqrt(d2(d, a, sp))];
       const eb = [Math.sqrt(d2(a, b, bp)), Math.sqrt(d2(b, d, bp)), Math.sqrt(d2(d, a, bp))];
       let bad = false;
@@ -662,6 +681,26 @@ function cullStretched(mh, sk) {
   play(IDLE_CLIP, 0);
   window.__culled = culled;
   return culled;
+}
+function trimCoveredTorso(mh) {
+  const body = mh.getObjectByName('Human');
+  if (!body || !body.geometry || !body.geometry.index) return 0;
+  const g = body.geometry, pos = g.attributes.position, src = g.index.array;
+  const keep = [];
+  for (let f = 0; f < src.length; f += 3) {
+    const a = src[f], b = src[f + 1], c = src[f + 2];
+    const px = (pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3;
+    const py = (pos.getY(a) + pos.getY(b) + pos.getY(c)) / 3;
+    const pz = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3;
+    const neckR = Math.hypot(px, pz - 0.017);
+    const covered = py > 0.70 && py < 1.62 && Math.abs(px) < 0.34 && Math.abs(pz) < 0.30 && neckR > 0.105;
+    if (covered) continue;
+    keep.push(a, b, c);
+  }
+  const cut = (src.length - keep.length) / 3;
+  if (cut > 0) { g.setIndex(keep); g.index.needsUpdate = true; g.computeVertexNormals(); g.computeBoundingSphere(); }
+  window.__torsoCut = cut;
+  return cut;
 }
 function closeTunicNeck(mh) {
   const tun = mh.getObjectByName('Humanrehmanpolanski_viking_tunic');
@@ -759,6 +798,10 @@ async function setupUALHero(H, body, ual1, ual2) {
   mh.updateMatrixWorld(true);
   rig.add(mh); rig.updateMatrixWorld(true);
   try { closeTunicNeck(mh); } catch (e) { console.warn('neck', e && e.message); }
+  try {
+    const tun = mh.getObjectByName('Humanrehmanpolanski_viking_tunic');
+    if (tun && tun.material) { tun.material.side = 2; tun.material.needsUpdate = true; }
+  } catch (e) {}
   if (!new URLSearchParams(location.search).has('nocull')) setTimeout(() => { try { cullStretched(mh, sk); } catch (e) { console.warn('cull', e && e.message); } }, 1500);
   mh.traverse(o => { if (o.isSkinnedMesh) { o.bindMatrix.copy(o.matrixWorld); o.bindMatrixInverse.copy(o.matrixWorld).invert(); o.frustumCulled = false; } if (o.isMesh) { const mm = Array.isArray(o.material) ? o.material[0] : o.material; o.castShadow = !(mm && (mm.transparent || mm.alphaTest > 0)); if (mm) mm.envMapIntensity = 0.6; } });
   window.__ualScene = rig; window.__mhChild = mh;
