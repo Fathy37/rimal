@@ -590,13 +590,14 @@ function buildArmSleeves() {
   // كم طويل من قماش التونيك بيغطي الكتف للمعصم — بيغطي جلد الدراع المشوّه
   const cloth = M(0x3f3d33, 0.95); cloth.map = weaveTex();
   for (const side of ['l', 'r']) {
-    const up = new THREE.Mesh(new THREE.CylinderGeometry(0.094, 0.052, 0.38, 18, 1, false), cloth);
+    const up = new THREE.Mesh(new THREE.CylinderGeometry(0.060, 0.050, 0.36, 16, 1, true), cloth);
     up.position.y = 0.13; attach('upperarm_' + side, up, [0, 0, 0], [0, 0, 0]);
-    const lo = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.043, 0.32, 16, 1, false), cloth);
+    const lo = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.043, 0.32, 16, 1, true), cloth);
     lo.position.y = 0.125; attach('lowerarm_' + side, lo, [0, 0, 0], [0, 0, 0]);
     const elb = new THREE.Mesh(new THREE.SphereGeometry(0.052, 14, 10), cloth);
     attach('lowerarm_' + side, elb, [0, 0, 0], [0, 0, 0]);
-
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.078, 16, 12), cloth);
+    attach('upperarm_' + side, cap, [0, 0, 0], [0, 0, 0]);
   }
 }
 function rebuildArmWeights(mh, sk) {
@@ -655,36 +656,6 @@ function snapArmWeights(mh) {
   sw.needsUpdate = true; si.needsUpdate = true;
   window.__snapped = n;
   return n;
-}
-function cullArmSkin(mh, sk) {
-  // الدراع بقى مغطى بالكم، فجلد الدراع المشوّه بيتشال خالص
-  const armIdx = new Set();
-  sk.bones.forEach((b, i) => {
-    const nm = (b.name || '').toLowerCase();
-    if (/clavicle|shoulder|neck|spine|head/.test(nm)) return;
-    if (/upperarm|lowerarm|hand|thumb|index|middle|ring|pinky|finger/.test(nm)) armIdx.add(i);
-  });
-  let culled = 0;
-  mh.traverse(o => {
-    if (!o.isSkinnedMesh || o.name !== 'Human') return;
-    const g = o.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
-    if (!si || !sw || !g.index) return;
-    const sa = si.array, wa = sw.array, src = g.index.array, N = g.attributes.position.count;
-    const dom = new Uint8Array(N);
-    for (let i = 0; i < N; i++) {
-      let bw = -1, bi = -1;
-      for (let k = 0; k < 4; k++) { const w = wa[i * 4 + k]; if (w > bw) { bw = w; bi = sa[i * 4 + k]; } }
-      dom[i] = armIdx.has(bi) ? 1 : 0;
-    }
-    const out = [];
-    for (let f = 0; f < src.length; f += 3) {
-      const a = src[f], b = src[f + 1], c = src[f + 2];
-      if (dom[a] && dom[b] && dom[c]) { culled++; continue; }
-      out.push(a, b, c);
-    }
-    g.setIndex(out); g.index.needsUpdate = true;
-  });
-  return culled;
 }
 function cullStretched(mh, sk) {
   const bones = sk.bones, n = bones.length;
@@ -885,7 +856,7 @@ async function setupUALHero(H, body, ual1, ual2) {
     const tun = mh.getObjectByName('Humanrehmanpolanski_viking_tunic');
     if (tun && tun.material) { tun.material.side = 2; tun.material.needsUpdate = true; }
   } catch (e) {}
-  if (!new URLSearchParams(location.search).has('nocull')) setTimeout(() => { try { const ac = cullArmSkin(mh, sk); console.log('armcull', ac); cullStretched(mh, sk); } catch (e) { console.warn('cull', e && e.message); } }, 1500);
+  if (!new URLSearchParams(location.search).has('nocull')) setTimeout(() => { try { cullStretched(mh, sk); } catch (e) { console.warn('cull', e && e.message); } }, 1500);
   mh.traverse(o => { if (o.isSkinnedMesh) { o.bindMatrix.copy(o.matrixWorld); o.bindMatrixInverse.copy(o.matrixWorld).invert(); o.frustumCulled = false; } if (o.isMesh) { const mm = Array.isArray(o.material) ? o.material[0] : o.material; o.castShadow = !(mm && (mm.transparent || mm.alphaTest > 0)); if (mm) mm.envMapIntensity = 0.6; } });
   window.__ualScene = rig; window.__mhChild = mh;
   model = rig;
