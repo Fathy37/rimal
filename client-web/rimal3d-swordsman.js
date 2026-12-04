@@ -153,8 +153,22 @@ const R = (a, b) => a + Math.random() * (b - a);
 
 // ---- ديكور المشهد: نخل، صخور، حطام، مقبرة، عشب ----
 const decorLib = {}, decorDone = { v: false };
+function dryMat(m) {
+  if (!m) return m;
+  const c = m.color;
+  if (!c) return m;
+  // أي خامة خضرا في الديكور تتحول للون صحراوي جاف
+  if (c.g > c.r * 1.12 && c.g > c.b * 1.12) {
+    const mm = m.clone(); mm.color = new THREE.Color(0xa89258); mm.map = null; mm.needsUpdate = true; return mm;
+  }
+  return m;
+}
 function placeDecor(obj, x, z, sc, ry, y) {
   const g = new THREE.Group(); g.add(obj);
+  obj.traverse(q => {
+    if (!q.isMesh) return;
+    if (Array.isArray(q.material)) q.material = q.material.map(dryMat); else q.material = dryMat(q.material);
+  });
   g.position.set(x, y || 0, z); g.scale.setScalar(sc); g.rotation.y = ry;
   g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; if (o.material) { o.material.envMapIntensity = 0.4; } } });
   scene.add(g); return g;
@@ -560,8 +574,9 @@ function cullStretched(mh, sk) {
   let culled = 0;
   mh.traverse(o => {
     if (!o.isSkinnedMesh) return;
-    const TH = o.name === 'Human' ? 1.45 : (/viking|tunic|pants|boots|suit|cloth/i.test(o.name) ? 4.0 : 2.0);
-    if (TH > 4) return;
+    // المسح لميش الجسم (Human) بس. أي ميش تاني (هدوم/شعر/عيون/جير) ميتلمسش خالص.
+    if (o.name !== 'Human') return;
+    const TH = 1.8;
     const g = o.geometry, pos = g.attributes.position, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
     if (!si || !sw || !g.index) return;
     const sa = si.array, wa = sw.array, N = pos.count;
